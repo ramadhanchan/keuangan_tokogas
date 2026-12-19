@@ -1,11 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
-import { ambilUkuran } from "./katalog";
+import { ambilGas, ambilUkuran } from "./katalog";
 
 export type TipeLayanan = "isi_ulang" | "tukar_tabung" | "jual_tabung";
-
-export const TIPE_LAYANAN: TipeLayanan[] = ["isi_ulang", "tukar_tabung", "jual_tabung"];
 
 export interface Harga {
   id: number;
@@ -63,7 +61,14 @@ export function tetapkanHarga(
   db: Database,
   input: { ukuran_tabung_id: number; tipe_layanan: TipeLayanan; nominal: number }
 ): number {
-  ambilUkuran(db, input.ukuran_tabung_id);
+  const ukuran = ambilUkuran(db, input.ukuran_tabung_id);
+  const gas = ambilGas(db, ukuran.gas_id);
+  if (!ukuran.aktif || !gas.aktif) {
+    throw new AppError(
+      `Ukuran Tabung "${gas.nama} — ${ukuran.label}" sudah nonaktif`,
+      { status: 422, kode: "master_tidak_aktif" }
+    );
+  }
   const ada = db
     .query("SELECT id FROM harga WHERE ukuran_tabung_id = ? AND tipe_layanan = ?")
     .get(input.ukuran_tabung_id, input.tipe_layanan) as { id: number } | null;
@@ -287,14 +292,22 @@ export function ubahPelanggan(
 export function aturAktifPelanggan(db: Database, id: number, aktif: boolean): void {
   const row = ambilPelanggan(db, id);
   if (row.umum && !aktif) {
-    throw new AppError("Pelanggan Umum tidak dapat dinonaktifkan");
+    throw new AppError("Pelanggan Umum tidak dapat dinonaktifkan", {
+      status: 422,
+      kode: "pelanggan_umum_terkunci"
+    });
   }
   db.query("UPDATE pelanggan SET aktif = ? WHERE id = ?").run(aktif ? 1 : 0, id);
 }
 
 export function hapusPelanggan(db: Database, id: number): void {
   const row = ambilPelanggan(db, id);
-  if (row.umum) throw new AppError("Pelanggan Umum tidak dapat dihapus");
+  if (row.umum) {
+    throw new AppError("Pelanggan Umum tidak dapat dihapus", {
+      status: 422,
+      kode: "pelanggan_umum_terkunci"
+    });
+  }
   const dipakai = db.query("SELECT 1 AS ada FROM transaksi WHERE pelanggan_id = ? LIMIT 1").get(id);
   if (dipakai) {
     throw new AppError(

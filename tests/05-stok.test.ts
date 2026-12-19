@@ -73,7 +73,7 @@ describe("Stok dan Penyesuaian Stok", () => {
       { tanggal: "2026-12-19", ukuran_tabung_id: String(ukuranId), delta_isi: "-3", delta_kosong: "0", alasan: "Lebih" },
       cookie
     );
-    expect(gagal.status).toBe(400);
+    expect(gagal.status).toBe(409);
     expect((await gagal.text()).toLowerCase()).toContain("negatif");
 
     const saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
@@ -87,7 +87,7 @@ describe("Stok dan Penyesuaian Stok", () => {
       { tanggal: "2026-12-19", ukuran_tabung_id: String(ukuranId), delta_isi: "0", delta_kosong: "-1", alasan: "Kurang kosong" },
       cookie
     );
-    expect(gagalKosong.status).toBe(400);
+    expect(gagalKosong.status).toBe(409);
   });
 
   test("alasan wajib dan minimal satu delta harus diisi", async () => {
@@ -101,7 +101,7 @@ describe("Stok dan Penyesuaian Stok", () => {
       { tanggal: "2026-12-19", ukuran_tabung_id: String(ukuranId), delta_isi: "1", delta_kosong: "0", alasan: " " },
       cookie
     );
-    expect(tanpaAlasan.status).toBe(400);
+    expect(tanpaAlasan.status).toBe(422);
     expect(await tanpaAlasan.text()).toContain("wajib diisi");
 
     const nol = await kirimForm(
@@ -110,7 +110,7 @@ describe("Stok dan Penyesuaian Stok", () => {
       { tanggal: "2026-12-19", ukuran_tabung_id: String(ukuranId), delta_isi: "0", delta_kosong: "0", alasan: "Nol" },
       cookie
     );
-    expect(nol.status).toBe(400);
+    expect(nol.status).toBe(422);
   });
 
   test("riwayat pergerakan stok dapat difilter tanggal dan ukuran", async () => {

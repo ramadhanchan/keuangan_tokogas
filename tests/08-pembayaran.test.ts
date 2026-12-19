@@ -74,7 +74,7 @@ describe("Pembayaran, Piutang, dan aturan Pelanggan Umum", () => {
       item_tipe_layanan: "isi_ulang",
       item_qty: "1"
     });
-    expect(tanpaBayar.status).toBe(400);
+    expect(tanpaBayar.status).toBe(422);
     expect(await tanpaBayar.text()).toContain("Pelanggan Umum");
     expect((db.query("SELECT COUNT(*) AS n FROM transaksi").get() as { n: number }).n).toBe(0);
 
@@ -88,7 +88,7 @@ describe("Pembayaran, Piutang, dan aturan Pelanggan Umum", () => {
       bayar_metode_bayar_id: String(metodeId),
       bayar_nominal: "10000"
     });
-    expect(sebagian.status).toBe(400);
+    expect(sebagian.status).toBe(422);
     expect((db.query("SELECT COUNT(*) AS n FROM transaksi").get() as { n: number }).n).toBe(0);
 
     const lebih = await buatTransaksi(app, cookie, {
@@ -101,7 +101,7 @@ describe("Pembayaran, Piutang, dan aturan Pelanggan Umum", () => {
       bayar_metode_bayar_id: String(metodeId),
       bayar_nominal: "30000"
     });
-    expect(lebih.status).toBe(400);
+    expect(lebih.status).toBe(422);
     expect((await lebih.text()).toLowerCase()).toContain("melebihi");
 
     const lunas = await buatTransaksi(app, cookie, {
@@ -162,7 +162,7 @@ describe("Pembayaran, Piutang, dan aturan Pelanggan Umum", () => {
       { tanggal: "2026-12-19", metode_bayar_id: String(metodeId), nominal: "40001" },
       cookie
     );
-    expect(kelebihan.status).toBe(400);
+    expect(kelebihan.status).toBe(422);
     expect(await kelebihan.text()).toContain("melebihi total Transaksi");
     expect((db.query("SELECT COUNT(*) AS n FROM pembayaran WHERE transaksi_id = ?").get(trx.id) as { n: number }).n).toBe(1);
 
@@ -250,7 +250,7 @@ describe("Pembayaran, Piutang, dan aturan Pelanggan Umum", () => {
       { tanggal: "2026-12-19", metode_bayar_id: String(metodeId), nominal: "0" },
       cookie
     );
-    expect(nol.status).toBe(400);
+    expect(nol.status).toBe(422);
     expect(await nol.text()).toContain("minimal 1");
 
     const minus = await kirimForm(
@@ -259,7 +259,7 @@ describe("Pembayaran, Piutang, dan aturan Pelanggan Umum", () => {
       { tanggal: "2026-12-19", metode_bayar_id: String(metodeId), nominal: "-100" },
       cookie
     );
-    expect(minus.status).toBe(400);
+    expect(minus.status).toBe(422);
 
     const tanpaMetode = await kirimForm(
       app,
@@ -267,7 +267,7 @@ describe("Pembayaran, Piutang, dan aturan Pelanggan Umum", () => {
       { tanggal: "2026-12-19", metode_bayar_id: "", nominal: "1000" },
       cookie
     );
-    expect(tanpaMetode.status).toBe(400);
+    expect(tanpaMetode.status).toBe(422);
     expect(await tanpaMetode.text()).toContain("Metode Bayar");
 
     await kirimForm(app, `/pengaturan/metode-bayar/${metodeId}/nonaktifkan`, {}, cookie);
@@ -277,7 +277,7 @@ describe("Pembayaran, Piutang, dan aturan Pelanggan Umum", () => {
       { tanggal: "2026-12-19", metode_bayar_id: String(metodeId), nominal: "1000" },
       cookie
     );
-    expect(metodeNonaktif.status).toBe(400);
+    expect(metodeNonaktif.status).toBe(422);
     expect(await metodeNonaktif.text()).toContain("tidak aktif");
   });
 

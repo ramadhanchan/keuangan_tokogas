@@ -15,7 +15,10 @@ import { Layout, PesanSukses } from "../views/layout";
 
 const skemaPenyesuaian = z.object({
   tanggal: tanggalSchema("Tanggal"),
-  ukuran_tabung_id: z.coerce.number().int().min(1, "Ukuran Tabung wajib dipilih"),
+  ukuran_tabung_id: z
+    .coerce.number({ error: "Ukuran Tabung wajib dipilih" })
+    .int()
+    .min(1, "Ukuran Tabung wajib dipilih"),
   delta_isi: z
     .string()
     .trim()
@@ -49,6 +52,7 @@ export function daftarkanStok(app: Hono<any>, deps: { db: Database }) {
     const ukuranId = /^\d+$/.test(ukuranParam) ? Number(ukuranParam) : undefined;
     const daftar = daftarSaldo(db);
     const semuaUkuran = daftarUkuran(db);
+    const ukuranAktif = daftarUkuran(db, { aktifSaja: true });
     const pergerakan = daftarPergerakan(db, {
       dari: validTanggal(dari) ? dari : undefined,
       sampai: validTanggal(sampai) ? sampai : undefined,
@@ -115,7 +119,7 @@ export function daftarkanStok(app: Hono<any>, deps: { db: Database }) {
                   Ukuran Tabung
                 </label>
                 <select class="input" id="sesuaikan-ukuran" name="ukuran_tabung_id" required>
-                  {semuaUkuran.map((u) => (
+                  {ukuranAktif.map((u) => (
                     <option value={String(u.id)}>
                       {u.gas_nama} — {u.label} ({u.satuan})
                     </option>

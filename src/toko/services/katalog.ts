@@ -114,6 +114,12 @@ export function tambahUkuran(
   input: { gas_id: number; label: string; satuan: "m3" | "kg" | "liter"; urutan: number }
 ): number {
   const gas = ambilGas(db, input.gas_id);
+  if (!gas.aktif) {
+    throw new AppError(`Gas "${gas.nama}" tidak aktif`, {
+      status: 422,
+      kode: "master_tidak_aktif"
+    });
+  }
   pastikanLabelUnik(db, gas.id, input.label);
   const jalankan = db.transaction(() => {
     const res = db

@@ -32,19 +32,57 @@ import { Layout, PesanSukses } from "../views/layout";
 
 const skemaHeader = z.object({
   tanggal: tanggalSchema("Tanggal"),
-  supplier_id: z.coerce.number().int().min(1, "Supplier wajib dipilih"),
-  metode_bayar_id: z.coerce.number().int().min(1, "Metode Bayar wajib dipilih"),
+  supplier_id: z
+    .coerce.number({ error: "Supplier wajib dipilih" })
+    .int()
+    .min(1, "Supplier wajib dipilih"),
+  metode_bayar_id: z
+    .coerce.number({ error: "Metode Bayar wajib dipilih" })
+    .int()
+    .min(1, "Metode Bayar wajib dipilih"),
   catatan: teksOpsional("Catatan", 500)
 });
 
 const skemaItem = z.object({
-  ukuran_tabung_id: z.coerce.number().int().min(1, "Ukuran Tabung wajib dipilih"),
+  ukuran_tabung_id: z
+    .coerce.number({ error: "Ukuran Tabung wajib dipilih" })
+    .int()
+    .min(1, "Ukuran Tabung wajib dipilih"),
   mutasi: z.enum(["isi_masuk", "kosong_ke_isi", "kosong_masuk"], {
     error: "Mutasi tidak valid"
   }),
   qty: bulatSchema("Qty", 1),
   harga_beli: uangSchema("Harga Beli", 0)
 });
+
+function barisItemPembelian(ukuranList: ReturnType<typeof daftarUkuran>) {
+  return (
+    <tr class="item-pembelian">
+      <td>
+        <select class="input" name="item_ukuran_tabung_id">
+          {ukuranList.map((u) => (
+            <option value={String(u.id)}>
+              {u.gas_nama} — {u.label} ({u.satuan})
+            </option>
+          ))}
+        </select>
+      </td>
+      <td>
+        <select class="input" name="item_mutasi">
+          <option value="isi_masuk">Isi masuk</option>
+          <option value="kosong_ke_isi">Kosong→Isi</option>
+          <option value="kosong_masuk">Kosong masuk</option>
+        </select>
+      </td>
+      <td>
+        <input class="input" name="item_qty" type="number" min="1" value="1" />
+      </td>
+      <td>
+        <input class="input" name="item_harga_beli" type="number" min="0" value="0" />
+      </td>
+    </tr>
+  );
+}
 
 export function daftarkanPembelian(app: Hono<any>, deps: { db: Database }) {
   const { db } = deps;
@@ -125,32 +163,10 @@ export function daftarkanPembelian(app: Hono<any>, deps: { db: Database }) {
     );
   });
 
-  const barisItem = (ukuranList: ReturnType<typeof daftarUkuran>) => (
-    <tr class="item-pembelian">
-      <td>
-        <select class="input" name="item_ukuran_tabung_id">
-          {ukuranList.map((u) => (
-            <option value={String(u.id)}>
-              {u.gas_nama} — {u.label} ({u.satuan})
-            </option>
-          ))}
-        </select>
-      </td>
-      <td>
-        <select class="input" name="item_mutasi">
-          <option value="isi_masuk">Isi masuk</option>
-          <option value="kosong_ke_isi">Kosong→Isi</option>
-          <option value="kosong_masuk">Kosong masuk</option>
-        </select>
-      </td>
-      <td>
-        <input class="input" name="item_qty" type="number" min="1" value="1" />
-      </td>
-      <td>
-        <input class="input" name="item_harga_beli" type="number" min="0" value="0" />
-      </td>
-    </tr>
-  );
+  app.get("/pembelian/baris-item", (c) => {
+    const ukuranList = daftarUkuran(db, { aktifSaja: true });
+    return c.html(barisItemPembelian(ukuranList));
+  });
 
   app.get("/pembelian/baru", (c) => {
     const ukuranList = daftarUkuran(db, { aktifSaja: true });
@@ -218,12 +234,19 @@ export function daftarkanPembelian(app: Hono<any>, deps: { db: Database }) {
                     <th>Harga Beli / unit</th>
                   </tr>
                 </thead>
-                <tbody id="daftar-item-pembelian">{barisItem(ukuranList)}</tbody>
+                <tbody id="daftar-item-pembelian">
+                  {barisItemPembelian(ukuranList)}
+                </tbody>
               </table>
             </div>
-            <template id="template-item-pembelian">{barisItem(ukuranList)}</template>
             <div class="flex flex-wrap gap-2">
-              <button type="button" id="tambah-item-pembelian" class="btn">
+              <button
+                type="button"
+                class="btn"
+                hx-get="/pembelian/baris-item"
+                hx-target="#daftar-item-pembelian"
+                hx-swap="beforeend"
+              >
                 Tambah Item
               </button>
               <button class="btn-primary" type="submit">
@@ -232,19 +255,6 @@ export function daftarkanPembelian(app: Hono<any>, deps: { db: Database }) {
             </div>
           </form>
         </div>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              document.getElementById('tambah-item-pembelian')?.addEventListener('click', function () {
-                var tpl = document.getElementById('template-item-pembelian');
-                var isi = tpl.content.cloneNode(true);
-                var baris = isi.querySelector('tr');
-                if (baris) { baris.classList.add('item-pembelian'); }
-                document.getElementById('daftar-item-pembelian')?.appendChild(isi);
-              });
-            `
-          }}
-        />
       </Layout>
     );
   });

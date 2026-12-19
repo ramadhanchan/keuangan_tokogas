@@ -1,17 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
-import { ambilUkuran } from "./katalog";
+import { ambilGas, ambilUkuran } from "./katalog";
 import { ambilMetodeBayar, ambilSupplier } from "./master";
 import { catatPergerakan } from "./stok";
 
 export type MutasiPembelian = "isi_masuk" | "kosong_ke_isi" | "kosong_masuk";
-
-export const MUTASI_PEMBELIAN: MutasiPembelian[] = [
-  "isi_masuk",
-  "kosong_ke_isi",
-  "kosong_masuk"
-];
 
 export interface ItemPembelianInput {
   ukuran_tabung_id: number;
@@ -60,7 +54,14 @@ export function catatPembelian(db: Database, input: PembelianInput): number {
   const metode = ambilMetodeBayar(db, input.metode_bayar_id);
   if (!metode.aktif) throw new AppError("Metode Bayar tidak aktif");
   for (const item of input.items) {
-    ambilUkuran(db, item.ukuran_tabung_id);
+    const ukuran = ambilUkuran(db, item.ukuran_tabung_id);
+    const gas = ambilGas(db, ukuran.gas_id);
+    if (!ukuran.aktif || !gas.aktif) {
+      throw new AppError(
+        `Ukuran Tabung "${gas.nama} — ${ukuran.label}" sudah nonaktif`,
+        { status: 422, kode: "master_tidak_aktif" }
+      );
+    }
     if (item.qty <= 0) throw new AppError("Qty harus lebih dari 0");
     if (item.harga_beli < 0) throw new AppError("Harga Beli minimal 0");
   }

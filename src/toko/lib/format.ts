@@ -33,7 +33,8 @@ export function rentangBulan(bulan: string): { dari: string; sampai: string } {
 }
 
 export function bulatkanRupiah(n: number): number {
-  return Math.floor(n + 0.5);
+  if (n >= 0) return Math.floor(n + 0.5);
+  return -Math.floor(Math.abs(n) + 0.5);
 }
 
 export function formatRupiah(n: number): string {

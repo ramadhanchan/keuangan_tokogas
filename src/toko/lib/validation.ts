@@ -71,25 +71,6 @@ export function parseDengan<T>(schema: z.ZodType<T>, data: unknown): T {
   return hasil.data;
 }
 
-export function ambilTeks(raw: unknown): string {
-  if (typeof raw === "string") return raw;
-  return "";
-}
-
-export function ambilBanyak(raw: unknown): string[] {
-  if (Array.isArray(raw)) {
-    return raw.filter((x): x is string => typeof x === "string");
-  }
-  if (typeof raw === "string") return [raw];
-  return [];
-}
-
-export async function bacaForm(c: { req: { parseBody: () => Promise<Record<string, unknown>> } }): Promise<
-  Record<string, unknown>
-> {
-  return (await c.req.parseBody()) as Record<string, unknown>;
-}
-
 export async function bacaFormData(c: {
   req: { text: () => Promise<string> };
 }): Promise<URLSearchParams> {

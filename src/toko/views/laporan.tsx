@@ -1,4 +1,3 @@
-import type { Child } from "hono/jsx";
 import { formatRupiah, formatTanggal, labelTipeLayanan } from "../lib/format";
 import type { Laporan } from "../services/laporan";
 
@@ -113,7 +112,7 @@ export function RincianLaporan(props: { laporan: Laporan }) {
       </div>
 
       <section class="card space-y-3">
-        <h2>Item Isi Ulang Belum Selesai</h2>
+        <h2>Item Isi Ulang Belum Selesai (Saat Ini)</h2>
         {l.isiUlangDiterima.length === 0 ? (
           <p class="text-sm text-tinta/60">Semua item Isi Ulang sudah selesai.</p>
         ) : (
@@ -152,7 +151,7 @@ export function RincianLaporan(props: { laporan: Laporan }) {
 
       <div class="grid gap-4 lg:grid-cols-2">
         <section class="card space-y-3">
-          <h2>Piutang per Pelanggan</h2>
+          <h2>Piutang per Pelanggan (Saat Ini)</h2>
           {l.piutangPerPelanggan.length === 0 ? (
             <p class="text-sm text-tinta/60">Tidak ada Piutang.</p>
           ) : (
@@ -220,11 +219,3 @@ export function KartuPiutangStok(props: { piutang: number; nilaiStokIsi: number;
   );
 }
 
-export function Section(props: { judul: string; children: Child }) {
-  return (
-    <section class="card space-y-3">
-      <h2>{props.judul}</h2>
-      {props.children}
-    </section>
-  );
-}

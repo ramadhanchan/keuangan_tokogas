@@ -145,7 +145,7 @@ describe("Transaksi multi-item dan efek stok", () => {
       {},
       cookie
     );
-    expect(lagi.status).toBe(400);
+    expect(lagi.status).toBe(409);
     expect(await lagi.text()).toContain("sudah selesai");
   });
 
@@ -168,7 +168,7 @@ describe("Transaksi multi-item dan efek stok", () => {
     const trx = db.query("SELECT * FROM transaksi").get() as { id: number };
     const item = db.query("SELECT * FROM transaksi_item WHERE transaksi_id = ?").get(trx.id) as { id: number };
     const res = await kirimForm(app, `/transaksi/${trx.id}/item/${item.id}/selesaikan`, {}, cookie);
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
     expect(await res.text()).toContain("Isi Ulang");
   });
 
@@ -189,7 +189,7 @@ describe("Transaksi multi-item dan efek stok", () => {
       },
       cookie
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(await res.text()).toContain("Stok Isi");
     expect((db.query("SELECT COUNT(*) AS n FROM transaksi").get() as { n: number }).n).toBe(0);
     expect((db.query("SELECT COUNT(*) AS n FROM transaksi_item").get() as { n: number }).n).toBe(0);
@@ -218,7 +218,7 @@ describe("Transaksi multi-item dan efek stok", () => {
       },
       cookie
     );
-    expect(nonaktifHarga.status).toBe(400);
+    expect(nonaktifHarga.status).toBe(409);
     expect((await nonaktifHarga.text()).toLowerCase()).toContain("harga");
 
     await kirimForm(app, `/pengaturan/ukuran/${ukuranId}/nonaktifkan`, {}, cookie);
@@ -234,7 +234,7 @@ describe("Transaksi multi-item dan efek stok", () => {
       },
       cookie
     );
-    expect(nonaktifUkuran.status).toBe(400);
+    expect(nonaktifUkuran.status).toBe(422);
   });
 
   test("Perubahan master Harga tidak mengubah transaksi lama, transaksi baru memakai harga baru", async () => {
@@ -363,5 +363,66 @@ describe("Transaksi multi-item dan efek stok", () => {
     expect(edit.status).toBe(404);
     const hapus = await kirimForm(app, `/transaksi/${trx.id}/hapus`, {}, cookie);
     expect(hapus.status).toBe(404);
+  });
+
+  test("form memakai HTMX partial dan hanya menampilkan layanan dengan Harga aktif", async () => {
+    const { app, db } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+    const gasId = cariIdGas(db, "O2");
+    await kirimForm(
+      app,
+      "/pengaturan/ukuran",
+      { gas_id: String(gasId), label: "6 m3", satuan: "m3", urutan: "1" },
+      cookie
+    );
+    const ukuranId = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ?").get(gasId) as { id: number }).id;
+    await kirimForm(
+      app,
+      "/pengaturan/harga",
+      { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "25000" },
+      cookie
+    );
+
+    const form = await (await ambil(app, "/transaksi/baru", cookie)).text();
+    expect(form).toContain('hx-get="/transaksi/baris-item"');
+    expect(form).not.toContain("template-item-transaksi");
+    expect(form).toContain('<option value="isi_ulang">Isi Ulang</option>');
+    expect(form).not.toContain('value="tukar_tabung"');
+    expect(form).not.toContain('value="jual_tabung"');
+
+    const partial = await (
+      await ambil(app, `/transaksi/baris-item?item_ukuran_tabung_id=${ukuranId}&item_qty=3`, cookie)
+    ).text();
+    expect(partial).toContain('class="item-transaksi"');
+    expect(partial).toContain('value="3"');
+    expect(partial).toContain('value="isi_ulang"');
+    expect(partial).not.toContain('value="tukar_tabung"');
+
+    const formPembelian = await (await ambil(app, "/pembelian/baru", cookie)).text();
+    expect(formPembelian).toContain('hx-get="/pembelian/baris-item"');
+    expect(formPembelian).not.toContain("template-item-pembelian");
+    const partialPembelian = await (await ambil(app, "/pembelian/baris-item", cookie)).text();
+    expect(partialPembelian).toContain('class="item-pembelian"');
+  });
+
+  test("validasi ID numerik yang tidak valid memakai pesan Bahasa Indonesia", async () => {
+    const { app } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+    const res = await kirimForm(
+      app,
+      "/transaksi",
+      {
+        pelanggan_id: "bukan-angka",
+        tanggal: "2026-12-19",
+        item_ukuran_tabung_id: "1",
+        item_tipe_layanan: "isi_ulang",
+        item_qty: "1"
+      },
+      cookie
+    );
+    expect(res.status).toBe(422);
+    const teks = await res.text();
+    expect(teks).toContain("Pelanggan wajib dipilih");
+    expect(teks).not.toContain("Invalid input");
   });
 });

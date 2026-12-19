@@ -48,7 +48,7 @@ describe("Pelanggan, Pelanggan Umum, Supplier, dan Kategori Biaya", () => {
     const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
     const res = await kirimForm(app, "/pelanggan", { nama: "   " }, cookie);
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
     expect(await res.text()).toContain("wajib diisi");
   });
 
@@ -61,11 +61,11 @@ describe("Pelanggan, Pelanggan Umum, Supplier, dan Kategori Biaya", () => {
     const cookie = await buatPemilikDanLogin(app);
 
     const nonaktif = await kirimForm(app, `/pelanggan/${umum[0].id}/nonaktifkan`, {}, cookie);
-    expect(nonaktif.status).toBe(400);
+    expect(nonaktif.status).toBe(422);
     expect(await nonaktif.text()).toContain("tidak dapat dinonaktifkan");
 
     const hapus = await kirimForm(app, `/pelanggan/${umum[0].id}/hapus`, {}, cookie);
-    expect(hapus.status).toBe(400);
+    expect(hapus.status).toBe(422);
     expect(await hapus.text()).toContain("tidak dapat dihapus");
 
     const html = await (await ambil(app, "/pelanggan", cookie)).text();
@@ -86,7 +86,7 @@ describe("Pelanggan, Pelanggan Umum, Supplier, dan Kategori Biaya", () => {
     expect(row.no_hp).toBe("0811");
 
     const kosong = await kirimForm(app, "/pengaturan/supplier", { nama: "" }, cookie);
-    expect(kosong.status).toBe(400);
+    expect(kosong.status).toBe(422);
 
     const ubah = await kirimForm(
       app,
@@ -124,7 +124,7 @@ describe("Pelanggan, Pelanggan Umum, Supplier, dan Kategori Biaya", () => {
     const tambah = await kirimForm(app, "/pengaturan/kategori-biaya", { nama: "Sewa Tempat" }, cookie);
     expect(tambah.status).toBe(303);
     const dup = await kirimForm(app, "/pengaturan/kategori-biaya", { nama: "lain-lain" }, cookie);
-    expect(dup.status).toBe(400);
+    expect(dup.status).toBe(422);
 
     const row = db.query("SELECT id FROM kategori_biaya WHERE nama = 'Sewa Tempat'").get() as { id: number };
     const nonaktif = await kirimForm(app, `/pengaturan/kategori-biaya/${row.id}/nonaktifkan`, {}, cookie);
@@ -132,5 +132,23 @@ describe("Pelanggan, Pelanggan Umum, Supplier, dan Kategori Biaya", () => {
     expect(
       (db.query("SELECT aktif FROM kategori_biaya WHERE id = ?").get(row.id) as { aktif: number }).aktif
     ).toBe(0);
+  });
+
+  test("Pelanggan Umum dapat diubah datanya tetapi tetap terkunci dari hapus/nonaktif", async () => {
+    const { app, db } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+    const umum = db.query("SELECT id FROM pelanggan WHERE umum = 1").get() as { id: number };
+    const res = await kirimForm(
+      app,
+      `/pelanggan/${umum.id}`,
+      { nama: "Pelanggan Umum", no_hp: "0800", alamat: "Toko", catatan: "Bawaan" },
+      cookie
+    );
+    expect(res.status).toBe(303);
+    const html = await (await ambil(app, `/pelanggan/${umum.id}`, cookie)).text();
+    expect(html).toContain("0800");
+    const row = db.query("SELECT * FROM pelanggan WHERE id = ?").get(umum.id) as any;
+    expect(row.umum).toBe(1);
+    expect(row.aktif).toBe(1);
   });
 });

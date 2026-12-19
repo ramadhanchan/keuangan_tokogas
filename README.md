@@ -40,6 +40,7 @@ bun run start    # menjalankan server biasa
 - Kunjungan pertama diarahkan ke halaman setup untuk membuat akun tunggal **Pemilik** (nama, username, password).
 - Setelah akun dibuat, halaman setup tertutup dan Pemilik masuk lewat halaman login.
 - Port dapat diubah lewat variabel lingkungan `PORT` (default `3000`).
+- Rahasia cookie sesi dibaca dari `SESSION_SECRET` bila diset; jika tidak, aplikasi membuat dan menyimpannya sekali di `data/session-secret` agar sesi tetap berlaku setelah restart.
 
 ### Mode pengembangan CSS
 

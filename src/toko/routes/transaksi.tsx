@@ -39,13 +39,19 @@ import {
 import { Layout, PesanSukses } from "../views/layout";
 
 const skemaHeader = z.object({
-  pelanggan_id: z.coerce.number().int().min(1, "Pelanggan wajib dipilih"),
+  pelanggan_id: z
+    .coerce.number({ error: "Pelanggan wajib dipilih" })
+    .int()
+    .min(1, "Pelanggan wajib dipilih"),
   tanggal: tanggalSchema("Tanggal"),
   catatan: teksOpsional("Catatan", 500)
 });
 
 const skemaItem = z.object({
-  ukuran_tabung_id: z.coerce.number().int().min(1, "Ukuran Tabung wajib dipilih"),
+  ukuran_tabung_id: z
+    .coerce.number({ error: "Ukuran Tabung wajib dipilih" })
+    .int()
+    .min(1, "Ukuran Tabung wajib dipilih"),
   tipe_layanan: z.enum(["isi_ulang", "tukar_tabung", "jual_tabung"], {
     error: "Tipe layanan tidak valid"
   }),
@@ -54,10 +60,69 @@ const skemaItem = z.object({
 
 const skemaPembayaran = z.object({
   tanggal: tanggalSchema("Tanggal Pembayaran"),
-  metode_bayar_id: z.coerce.number().int().min(1, "Metode Bayar wajib dipilih"),
+  metode_bayar_id: z
+    .coerce.number({ error: "Metode Bayar wajib dipilih" })
+    .int()
+    .min(1, "Metode Bayar wajib dipilih"),
   nominal: uangSchema("Nominal Pembayaran", 1),
   catatan: teksOpsional("Catatan", 500)
 });
+
+function dataBarisTransaksi(db: Database) {
+  const hargaAktif = daftarHarga(db, { aktifSaja: true });
+  const ukuranIdsBerharga = new Set(hargaAktif.map((h) => h.ukuran_tabung_id));
+  const ukuranList = daftarUkuran(db, { aktifSaja: true }).filter((u) =>
+    ukuranIdsBerharga.has(u.id)
+  );
+  return { ukuranList, hargaAktif };
+}
+
+function barisItemTransaksi(
+  ukuranList: ReturnType<typeof daftarUkuran>,
+  hargaList: ReturnType<typeof daftarHarga>,
+  ukuranTerpilih?: number,
+  qty = "1"
+) {
+  const idTerpilih = ukuranTerpilih ?? ukuranList[0]?.id;
+  const layananTersedia = hargaList
+    .filter((h) => h.ukuran_tabung_id === idTerpilih)
+    .map((h) => h.tipe_layanan);
+  return (
+    <tr class="item-transaksi">
+      <td>
+        <select
+          class="input"
+          name="item_ukuran_tabung_id"
+          hx-get="/transaksi/baris-item"
+          hx-trigger="change"
+          hx-target="closest tr"
+          hx-swap="outerHTML"
+          hx-include="closest tr"
+        >
+          {ukuranList.map((u) => (
+            <option value={String(u.id)} selected={u.id === idTerpilih}>
+              {u.gas_nama} — {u.label} ({u.satuan})
+            </option>
+          ))}
+        </select>
+      </td>
+      <td>
+        <select class="input" name="item_tipe_layanan">
+          {layananTersedia.length === 0 ? (
+            <option value="">Tidak ada Harga aktif</option>
+          ) : (
+            layananTersedia.map((t) => (
+              <option value={t}>{labelTipeLayanan(t)}</option>
+            ))
+          )}
+        </select>
+      </td>
+      <td>
+        <input class="input" name="item_qty" type="number" min="1" value={qty} />
+      </td>
+    </tr>
+  );
+}
 
 export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
   const { db } = deps;
@@ -158,44 +223,17 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
     );
   });
 
-  const barisItem = (
-    ukuranList: ReturnType<typeof daftarUkuran>,
-    hargaList: ReturnType<typeof daftarHarga>
-  ) => (
-    <tr class="item-transaksi">
-      <td>
-        <select class="input" name="item_ukuran_tabung_id">
-          {ukuranList.map((u) => {
-            const layanan = hargaList
-              .filter((h) => h.ukuran_tabung_id === u.id)
-              .map((h) => labelTipeLayanan(h.tipe_layanan));
-            return (
-              <option value={String(u.id)}>
-                {u.gas_nama} — {u.label} ({u.satuan}) [{layanan.join(", ")}]
-              </option>
-            );
-          })}
-        </select>
-      </td>
-      <td>
-        <select class="input" name="item_tipe_layanan">
-          <option value="isi_ulang">Isi Ulang</option>
-          <option value="tukar_tabung">Tukar Tabung</option>
-          <option value="jual_tabung">Jual Tabung</option>
-        </select>
-      </td>
-      <td>
-        <input class="input" name="item_qty" type="number" min="1" value="1" />
-      </td>
-    </tr>
-  );
+  app.get("/transaksi/baris-item", (c) => {
+    const { ukuranList, hargaAktif } = dataBarisTransaksi(db);
+    const ukuranParam = c.req.query("item_ukuran_tabung_id") ?? "";
+    const ukuranId = /^\d+$/.test(ukuranParam) ? Number(ukuranParam) : undefined;
+    const qtyParam = c.req.query("item_qty") ?? "";
+    const qty = /^\d+$/.test(qtyParam) && Number(qtyParam) > 0 ? qtyParam : "1";
+    return c.html(barisItemTransaksi(ukuranList, hargaAktif, ukuranId, qty));
+  });
 
   app.get("/transaksi/baru", (c) => {
-    const hargaAktif = daftarHarga(db, { aktifSaja: true });
-    const ukuranIdsBerharga = new Set(hargaAktif.map((h) => h.ukuran_tabung_id));
-    const ukuranList = daftarUkuran(db, { aktifSaja: true }).filter((u) =>
-      ukuranIdsBerharga.has(u.id)
-    );
+    const { ukuranList, hargaAktif } = dataBarisTransaksi(db);
     const pelangganList = daftarPelanggan(db, { aktifSaja: true });
     const metodeList = daftarMetodeBayar(db, { aktifSaja: true });
     const umum = ambilPelangganUmum(db);
@@ -259,10 +297,11 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
                     <th>Qty</th>
                   </tr>
                 </thead>
-                <tbody id="daftar-item-transaksi">{barisItem(ukuranList, hargaAktif)}</tbody>
+                <tbody id="daftar-item-transaksi">
+                  {barisItemTransaksi(ukuranList, hargaAktif)}
+                </tbody>
               </table>
             </div>
-            <template id="template-item-transaksi">{barisItem(ukuranList, hargaAktif)}</template>
             <p class="text-xs text-tinta/60">
               Harga satuan diambil otomatis dari master Harga dan tidak dapat diubah di formulir.
             </p>
@@ -321,7 +360,13 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button type="button" id="tambah-item-transaksi" class="btn">
+              <button
+                type="button"
+                class="btn"
+                hx-get="/transaksi/baris-item"
+                hx-target="#daftar-item-transaksi"
+                hx-swap="beforeend"
+              >
                 Tambah Item
               </button>
               <button class="btn-primary" type="submit">
@@ -330,19 +375,6 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
             </div>
           </form>
         </div>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              document.getElementById('tambah-item-transaksi')?.addEventListener('click', function () {
-                var tpl = document.getElementById('template-item-transaksi');
-                var isi = tpl.content.cloneNode(true);
-                var baris = isi.querySelector('tr');
-                if (baris) { baris.classList.add('item-transaksi'); }
-                document.getElementById('daftar-item-transaksi')?.appendChild(isi);
-              });
-            `
-          }}
-        />
       </Layout>
     );
   });
@@ -401,15 +433,13 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
       nominal: body.nominal ?? "",
       catatan: typeof body.catatan === "string" ? body.catatan : ""
     });
-    db.transaction(() =>
-      catatPembayaran(db, {
-        transaksi_id: id,
-        tanggal: input.tanggal,
-        metode_bayar_id: input.metode_bayar_id,
-        nominal: input.nominal,
-        catatan: input.catatan
-      })
-    )();
+    catatPembayaran(db, {
+      transaksi_id: id,
+      tanggal: input.tanggal,
+      metode_bayar_id: input.metode_bayar_id,
+      nominal: input.nominal,
+      catatan: input.catatan
+    });
     return c.redirect(`/transaksi/${id}?pesan=Pembayaran+berhasil+disimpan`, 303);
   });
 

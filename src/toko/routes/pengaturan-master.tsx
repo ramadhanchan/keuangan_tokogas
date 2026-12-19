@@ -34,7 +34,10 @@ export function daftarkanPengaturanMaster(app: Hono<any>, deps: { db: Database }
   const pemilikDari = (c: Context) => c.get("pemilik") as Pemilik;
 
   const skemaHarga = z.object({
-    ukuran_tabung_id: z.coerce.number().int().min(1, "Ukuran Tabung wajib dipilih"),
+    ukuran_tabung_id: z
+      .coerce.number({ error: "Ukuran Tabung wajib dipilih" })
+      .int()
+      .min(1, "Ukuran Tabung wajib dipilih"),
     tipe_layanan: z.enum(["isi_ulang", "tukar_tabung", "jual_tabung"], {
       error: "Tipe layanan tidak valid"
     }),

@@ -135,7 +135,7 @@ describe("Pembelian Supplier dan HPP rata-rata", () => {
       },
       cookie
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect(await res.text()).toContain("Stok Kosong");
 
     expect((db.query("SELECT COUNT(*) AS n FROM pembelian_supplier").get() as { n: number }).n).toBe(0);
@@ -202,7 +202,7 @@ describe("Pembelian Supplier dan HPP rata-rata", () => {
       },
       cookie
     );
-    expect(tanpaSupplier.status).toBe(400);
+    expect(tanpaSupplier.status).toBe(422);
     expect(await tanpaSupplier.text()).toContain("wajib");
 
     const ok = await kirimForm(
@@ -283,11 +283,61 @@ describe("Pembelian Supplier dan HPP rata-rata", () => {
     );
 
     const hapusSupplier = await kirimForm(app, `/pengaturan/supplier/${supplierId}/hapus`, {}, cookie);
-    expect(hapusSupplier.status).toBe(400);
+    expect(hapusSupplier.status).toBe(422);
     expect(await hapusSupplier.text()).toContain("tidak dapat dihapus");
 
     const hapusMetode = await kirimForm(app, `/pengaturan/metode-bayar/${metodeId}/hapus`, {}, cookie);
-    expect(hapusMetode.status).toBe(400);
+    expect(hapusMetode.status).toBe(422);
     expect(await hapusMetode.text()).toContain("tidak dapat dihapus");
+  });
+
+  test("master nonaktif ditolak pada Pembelian, Penyesuaian Stok, dan penetapan Harga", async () => {
+    const { app, db } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie, db);
+    await kirimForm(app, `/pengaturan/ukuran/${ukuranId}/nonaktifkan`, {}, cookie);
+
+    const beli = await kirimForm(
+      app,
+      "/pembelian",
+      {
+        tanggal: "2026-12-19",
+        supplier_id: String(supplierId),
+        metode_bayar_id: String(metodeId),
+        item_ukuran_tabung_id: String(ukuranId),
+        item_mutasi: "isi_masuk",
+        item_qty: "1",
+        item_harga_beli: "10000"
+      },
+      cookie
+    );
+    expect(beli.status).toBe(422);
+    expect(await beli.text()).toContain("nonaktif");
+
+    const sesuaikan = await kirimForm(
+      app,
+      "/stok/penyesuaian",
+      {
+        tanggal: "2026-12-19",
+        ukuran_tabung_id: String(ukuranId),
+        delta_isi: "1",
+        delta_kosong: "0",
+        alasan: "Koreksi"
+      },
+      cookie
+    );
+    expect(sesuaikan.status).toBe(422);
+    expect(await sesuaikan.text()).toContain("nonaktif");
+
+    const harga = await kirimForm(
+      app,
+      "/pengaturan/harga",
+      { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "10000" },
+      cookie
+    );
+    expect(harga.status).toBe(422);
+    expect(await harga.text()).toContain("nonaktif");
+
+    expect((db.query("SELECT COUNT(*) AS n FROM pembelian_supplier").get() as { n: number }).n).toBe(0);
   });
 });

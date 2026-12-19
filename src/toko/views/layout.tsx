@@ -1,5 +1,4 @@
 import type { Child } from "hono/jsx";
-import { AppError } from "../errors";
 
 export const MENU = [
   { href: "/", label: "Dashboard", kunci: "dashboard" },
@@ -108,21 +107,6 @@ export function HalamanError(props: {
   );
 }
 
-export function pesanErrorAtauLempar(
-  c: any,
-  err: unknown,
-  kembali: string,
-  namaPemilik = ""
-) {
-  if (err instanceof AppError) {
-    return c.html(
-      <HalamanError pesan={err.message} kembali={kembali} namaPemilik={namaPemilik} />,
-      err.status
-    );
-  }
-  throw err;
-}
-
 export function PesanSukses(props: { pesan?: string | null }) {
   if (!props.pesan) return null;
   return (
@@ -130,13 +114,4 @@ export function PesanSukses(props: { pesan?: string | null }) {
       {props.pesan}
     </div>
   );
-}
-
-export function formatRp(n: number): string {
-  const bulat = Math.floor(n + 0.5);
-  const neg = bulat < 0;
-  const s = Math.abs(bulat)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return `${neg ? "-" : ""}Rp ${s}`;
 }

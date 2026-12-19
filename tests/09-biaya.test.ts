@@ -48,7 +48,7 @@ describe("Biaya Operasional", () => {
         { tanggal: "2026-12-19", kategori_biaya_id: String(kategoriId), nominal },
         cookie
       );
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(422);
       const teks = await res.text();
       expect(teks).toMatch(/minimal 1|angka bulat/);
     }
@@ -70,7 +70,7 @@ describe("Biaya Operasional", () => {
       { tanggal: "2026-12-19", kategori_biaya_id: String(kategoriId), nominal: "50000" },
       cookie
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
     expect(await res.text()).toContain("tidak aktif");
   });
 
@@ -84,7 +84,7 @@ describe("Biaya Operasional", () => {
       { tanggal: "2026-12-19", kategori_biaya_id: "", nominal: "10000" },
       cookie
     );
-    expect(tanpaKategori.status).toBe(400);
+    expect(tanpaKategori.status).toBe(422);
     expect(await tanpaKategori.text()).toContain("Kategori Biaya");
 
     const html = await (await ambil(app, "/biaya", cookie)).text();

@@ -4,7 +4,7 @@ import { nowIso } from "../db";
 import { ambilUkuran } from "./katalog";
 import { ambilHargaAktif, ambilPelanggan, ambilMetodeBayar, type TipeLayanan } from "./master";
 import { ambilHpp } from "./pembelian";
-import { catatPergerakan, ambilSaldo } from "./stok";
+import { catatPergerakan } from "./stok";
 import { sisipkanPembayaran } from "./pembayaran";
 import type { RingkasanTransaksi } from "./laporan";
 
@@ -85,7 +85,8 @@ export function catatTransaksi(db: Database, input: TransaksiInput): number {
     const harga = ambilHargaAktif(db, ukuran.id, item.tipe_layanan);
     if (!harga) {
       throw new AppError(
-        `Harga aktif untuk ${ukuran.gas_nama} — ${ukuran.label} dengan layanan tersebut belum tersedia`
+        `Harga aktif untuk ${ukuran.gas_nama} — ${ukuran.label} dengan layanan tersebut belum tersedia`,
+        { status: 409, kode: "harga_tidak_aktif" }
       );
     }
     return {
@@ -111,11 +112,15 @@ export function catatTransaksi(db: Database, input: TransaksiInput): number {
   }
   if (pelanggan.umum && total > 0) {
     if (!input.pembayaran) {
-      throw new AppError("Transaksi dengan Pelanggan Umum wajib lunas saat dibuat");
+      throw new AppError("Transaksi dengan Pelanggan Umum wajib lunas saat dibuat", {
+        status: 422,
+        kode: "pelanggan_umum_terkunci"
+      });
     }
     if (input.pembayaran.nominal !== total) {
       throw new AppError(
-        "Transaksi dengan Pelanggan Umum wajib lunas saat dibuat: nominal pembayaran harus sama dengan total Transaksi"
+        "Transaksi dengan Pelanggan Umum wajib lunas saat dibuat: nominal pembayaran harus sama dengan total Transaksi",
+        { status: 422, kode: "pelanggan_umum_terkunci" }
       );
     }
   }
@@ -281,27 +286,13 @@ export function selesaikanItemIsiUlang(
     throw new AppError("Hanya item Isi Ulang yang dapat diselesaikan");
   }
   if (item.status === "selesai") {
-    throw new AppError("Item Isi Ulang sudah selesai");
+    throw new AppError("Item Isi Ulang sudah selesai", {
+      status: 409,
+      kode: "item_sudah_selesai"
+    });
   }
   db.query(
     "UPDATE transaksi_item SET status = 'selesai', selesai_at = ? WHERE id = ?"
   ).run(nowIso(), itemId);
 }
 
-export function stokCukupUntukTransaksi(
-  db: Database,
-  items: ItemTransaksiInput[]
-): boolean {
-  const kebutuhan = new Map<number, number>();
-  for (const item of items) {
-    if (item.tipe_layanan === "isi_ulang") continue;
-    kebutuhan.set(
-      item.ukuran_tabung_id,
-      (kebutuhan.get(item.ukuran_tabung_id) ?? 0) + item.qty
-    );
-  }
-  for (const [ukuranId, qty] of kebutuhan) {
-    if (ambilSaldo(db, ukuranId).qty_isi < qty) return false;
-  }
-  return true;
-}

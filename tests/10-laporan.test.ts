@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import {
   ambil,
   buatApp,
@@ -323,5 +323,35 @@ describe("Laporan Harian dan Bulanan", () => {
     expect(html).toContain("Pilih Tanggal");
     const htmlBulanan = await (await ambil(app, "/laporan?jenis=bulanan", cookie)).text();
     expect(htmlBulanan).toContain("Pilih Bulan");
+  });
+
+  test("batas hari dan bulan mengikuti zona waktu Asia/Jakarta", async () => {
+    const { app } = buatApp();
+    try {
+      // 23:30 WIB, 19 Des 2026
+      setSystemTime(new Date("2026-12-19T16:30:00.000Z"));
+      const cookie = await buatPemilikDanLogin(app);
+      let html = await (await ambil(app, "/biaya", cookie)).text();
+      expect(html).toContain('value="2026-12-19"');
+
+      // 00:30 WIB, 20 Des 2026
+      setSystemTime(new Date("2026-12-19T17:30:00.000Z"));
+      html = await (await ambil(app, "/biaya", cookie)).text();
+      expect(html).toContain('value="2026-12-20"');
+      const laporanHarian = await (
+        await ambil(app, "/laporan?jenis=harian", cookie)
+      ).text();
+      expect(laporanHarian).toContain("20/12/2026");
+
+      // 00:30 WIB, 1 Jan 2027
+      setSystemTime(new Date("2026-12-31T17:30:00.000Z"));
+      const laporanBulanan = await (
+        await ambil(app, "/laporan?jenis=bulanan", cookie)
+      ).text();
+      expect(laporanBulanan).toContain("01/01/2027");
+      expect(laporanBulanan).toContain("31/01/2027");
+    } finally {
+      setSystemTime();
+    }
   });
 });

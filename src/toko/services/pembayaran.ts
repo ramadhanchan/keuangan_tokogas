@@ -50,21 +50,27 @@ export function sisipkanPembayaran(
 }
 
 export function catatPembayaran(db: Database, input: PembayaranInput): number {
-  const transaksi = db
-    .query("SELECT * FROM transaksi WHERE id = ?")
-    .get(input.transaksi_id) as { id: number; total: number } | null;
-  if (!transaksi) throw new AppError("Transaksi tidak ditemukan", 404);
-  const metode = ambilMetodeBayar(db, input.metode_bayar_id);
-  if (!metode.aktif) throw new AppError("Metode Bayar tidak aktif");
-  if (!Number.isInteger(input.nominal) || input.nominal <= 0) {
-    throw new AppError("Nominal pembayaran harus lebih dari 0");
-  }
-  const dibayar = totalDibayar(db, transaksi.id);
-  const sisa = transaksi.total - dibayar;
-  if (input.nominal > sisa) {
-    throw new AppError(
-      `Pembayaran melebihi total Transaksi. Sisa Piutang saat ini ${formatRupiah(Math.max(0, sisa))}`
-    );
-  }
-  return sisipkanPembayaran(db, input);
+  const jalankan = db.transaction(() => {
+    const transaksi = db
+      .query("SELECT * FROM transaksi WHERE id = ?")
+      .get(input.transaksi_id) as { id: number; total: number } | null;
+    if (!transaksi) throw new AppError("Transaksi tidak ditemukan", 404);
+    const metode = ambilMetodeBayar(db, input.metode_bayar_id);
+    if (!metode.aktif) {
+      throw new AppError("Metode Bayar tidak aktif", { status: 422, kode: "master_tidak_aktif" });
+    }
+    if (!Number.isInteger(input.nominal) || input.nominal <= 0) {
+      throw new AppError("Nominal pembayaran harus lebih dari 0");
+    }
+    const dibayar = totalDibayar(db, transaksi.id);
+    const sisa = transaksi.total - dibayar;
+    if (input.nominal > sisa) {
+      throw new AppError(
+        `Pembayaran melebihi total Transaksi. Sisa Piutang saat ini ${formatRupiah(Math.max(0, sisa))}`,
+        { status: 422, kode: "pembayaran_melebihi_total" }
+      );
+    }
+    return sisipkanPembayaran(db, input);
+  });
+  return jalankan();
 }

@@ -22,11 +22,11 @@ describe("Katalog Gas dan Ukuran Tabung", () => {
     expect(html).toContain("Helium");
 
     const resDup = await kirimForm(app, "/pengaturan/gas", { nama: "helium" }, cookie);
-    expect(resDup.status).toBe(400);
+    expect(resDup.status).toBe(422);
     expect(await resDup.text()).toContain("sudah ada");
 
     const resKosong = await kirimForm(app, "/pengaturan/gas", { nama: "  " }, cookie);
-    expect(resKosong.status).toBe(400);
+    expect(resKosong.status).toBe(422);
     expect(await resKosong.text()).toContain("wajib diisi");
   });
 
@@ -41,7 +41,7 @@ describe("Katalog Gas dan Ukuran Tabung", () => {
       (db.query("SELECT nama FROM gas WHERE id = ?").get(id) as { nama: string }).nama
     ).toBe("Helium 99");
     const dup = await kirimForm(app, `/pengaturan/gas/${id}`, { nama: "O2" }, cookie);
-    expect(dup.status).toBe(400);
+    expect(dup.status).toBe(422);
   });
 
   test("menonaktifkan Gas menyembunyikannya dari pilihan formulir baru tetapi riwayat tetap ada", async () => {
@@ -81,7 +81,7 @@ describe("Katalog Gas dan Ukuran Tabung", () => {
       { gas_id: String(idO2), label: "6 m3", satuan: "m3", urutan: "2" },
       cookie
     );
-    expect(dup.status).toBe(400);
+    expect(dup.status).toBe(422);
     expect(await dup.text()).toContain("sudah ada");
 
     const ubah = await kirimForm(
@@ -147,7 +147,7 @@ describe("Katalog Gas dan Ukuran Tabung", () => {
     };
 
     const resHapusGas = await kirimForm(app, `/pengaturan/gas/${idO2}/hapus`, {}, cookie);
-    expect(resHapusGas.status).toBe(400);
+    expect(resHapusGas.status).toBe(422);
     expect(await resHapusGas.text()).toContain("tidak dapat dihapus");
 
     await kirimForm(app, "/pengaturan/gas", { nama: "Helium" }, cookie);
@@ -191,5 +191,20 @@ describe("Katalog Gas dan Ukuran Tabung", () => {
     expect(saldo).toBeTruthy();
     expect(saldo.qty_isi).toBe(0);
     expect(saldo.qty_kosong).toBe(0);
+  });
+
+  test("menambah Ukuran Tabung pada Gas nonaktif ditolak", async () => {
+    const { app, db } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+    const idLpg = cariIdGas(db, "LPG");
+    await kirimForm(app, `/pengaturan/gas/${idLpg}/nonaktifkan`, {}, cookie);
+    const res = await kirimForm(
+      app,
+      "/pengaturan/ukuran",
+      { gas_id: String(idLpg), label: "12 kg", satuan: "kg", urutan: "1" },
+      cookie
+    );
+    expect(res.status).toBe(422);
+    expect(await res.text()).toContain("tidak aktif");
   });
 });

@@ -28,7 +28,7 @@ describe("Fondasi aplikasi dan autentikasi Pemilik", () => {
   test("setup menolak input kosong dengan pesan Bahasa Indonesia", async () => {
     const { app } = buatApp();
     const res = await kirimForm(app, "/setup", { nama: "", username: "", password: "" });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
     expect(await res.text()).toContain("wajib diisi");
   });
 

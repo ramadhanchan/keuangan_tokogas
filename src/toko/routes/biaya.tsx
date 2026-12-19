@@ -10,7 +10,10 @@ import { Layout, PesanSukses } from "../views/layout";
 
 const skemaBiaya = z.object({
   tanggal: tanggalSchema("Tanggal"),
-  kategori_biaya_id: z.coerce.number().int().min(1, "Kategori Biaya wajib dipilih"),
+  kategori_biaya_id: z
+    .coerce.number({ error: "Kategori Biaya wajib dipilih" })
+    .int()
+    .min(1, "Kategori Biaya wajib dipilih"),
   nominal: uangSchema("Nominal", 1),
   catatan: teksOpsional("Catatan", 500)
 });

@@ -2,7 +2,6 @@ import type { Context, Hono } from "hono";
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { Pemilik } from "../services/auth";
-import { AppError } from "../errors";
 import { parseDengan, teksWajib } from "../lib/validation";
 import {
   aturAktifPelanggan,
@@ -144,11 +143,11 @@ export function daftarkanPelanggan(app: Hono<any>, deps: { db: Database }) {
                     <td>{p.aktif ? "Aktif" : "Nonaktif"}</td>
                     <td>
                       <div class="flex flex-wrap gap-2">
+                        <a class="btn text-xs" href={`/pelanggan/${p.id}/ubah`}>
+                          Ubah
+                        </a>
                         {!p.umum ? (
                           <>
-                            <a class="btn text-xs" href={`/pelanggan/${p.id}/ubah`}>
-                              Ubah
-                            </a>
                             <form
                               method="post"
                               action={`/pelanggan/${p.id}/${p.aktif ? "nonaktifkan" : "aktifkan"}`}
@@ -218,11 +217,9 @@ export function daftarkanPelanggan(app: Hono<any>, deps: { db: Database }) {
               </p>
             </div>
             <div class="flex gap-2">
-              {!pelanggan.umum ? (
-                <a class="btn" href={`/pelanggan/${pelanggan.id}/ubah`}>
-                  Ubah
-                </a>
-              ) : null}
+              <a class="btn" href={`/pelanggan/${pelanggan.id}/ubah`}>
+                Ubah
+              </a>
               <a class="btn" href="/pelanggan">
                 Kembali
               </a>
@@ -285,9 +282,6 @@ export function daftarkanPelanggan(app: Hono<any>, deps: { db: Database }) {
 
   app.get("/pelanggan/:id/ubah", (c) => {
     const pelanggan = ambilPelanggan(db, Number(c.req.param("id")));
-    if (pelanggan.umum) {
-      return c.redirect("/pelanggan", 303);
-    }
     return c.html(
       <Layout judul="Ubah Pelanggan" aktif="pelanggan" namaPemilik={pemilikDari(c).nama}>
         <div class="space-y-5">
@@ -304,10 +298,7 @@ export function daftarkanPelanggan(app: Hono<any>, deps: { db: Database }) {
 
   app.post("/pelanggan/:id", async (c) => {
     const id = Number(c.req.param("id"));
-    const pelanggan = ambilPelanggan(db, id);
-    if (pelanggan.umum) {
-      throw new AppError("Pelanggan Umum tidak dapat diubah");
-    }
+    ambilPelanggan(db, id);
     const body = await c.req.parseBody();
     const input = parseDengan(skemaPelanggan, body);
     ubahPelanggan(db, id, {

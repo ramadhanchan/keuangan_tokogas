@@ -52,10 +52,6 @@ export function piutangPerPelanggan(
     .all() as { pelanggan_id: number; nama: string; total: number }[];
 }
 
-export function totalPiutang(db: Database): number {
-  return piutangPerPelanggan(db).reduce((a, p) => a + p.total, 0);
-}
-
 export interface Laporan {
   dari: string;
   sampai: string;
@@ -96,8 +92,8 @@ export interface Laporan {
   stok: SaldoStok[];
 }
 
-export function hitungLaporan(db: Database, periodo: { dari: string; sampai: string }): Laporan {
-  const { dari, sampai } = periodo;
+export function hitungLaporan(db: Database, periode: { dari: string; sampai: string }): Laporan {
+  const { dari, sampai } = periode;
   const omzet = (db
     .query(
       `SELECT COALESCE(SUM(ti.qty * ti.harga_satuan), 0) AS total

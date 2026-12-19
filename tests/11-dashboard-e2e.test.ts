@@ -298,7 +298,7 @@ describe("Alur end-to-end dari setup sampai laporan", () => {
       },
       cookie
     );
-    expect(umumPiutang.status).toBe(400);
+    expect(umumPiutang.status).toBe(422);
     expect(await umumPiutang.text()).toContain("Pelanggan Umum");
 
     const negatif = await kirimForm(
@@ -313,7 +313,7 @@ describe("Alur end-to-end dari setup sampai laporan", () => {
       },
       cookie
     );
-    expect(negatif.status).toBe(400);
+    expect(negatif.status).toBe(409);
     const saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
     expect(saldo.qty_isi).toBe(5);
     expect(saldo.qty_kosong).toBe(4);

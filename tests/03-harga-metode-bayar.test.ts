@@ -77,7 +77,7 @@ describe("Harga layanan dan Metode Bayar", () => {
       { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "-5000" },
       cookie
     );
-    expect(negatif.status).toBe(400);
+    expect(negatif.status).toBe(422);
     expect(await negatif.text()).toContain("minimal 0");
 
     const bukanAngka = await kirimForm(
@@ -86,7 +86,7 @@ describe("Harga layanan dan Metode Bayar", () => {
       { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "dua puluh" },
       cookie
     );
-    expect(bukanAngka.status).toBe(400);
+    expect(bukanAngka.status).toBe(422);
     expect(await bukanAngka.text()).toContain("angka bulat");
 
     const desimal = await kirimForm(
@@ -95,7 +95,7 @@ describe("Harga layanan dan Metode Bayar", () => {
       { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "100.5" },
       cookie
     );
-    expect(desimal.status).toBe(400);
+    expect(desimal.status).toBe(422);
 
     const nol = await kirimForm(
       app,
@@ -138,11 +138,11 @@ describe("Harga layanan dan Metode Bayar", () => {
     expect(html).toContain("Kartu Debit");
 
     const dup = await kirimForm(app, "/pengaturan/metode-bayar", { nama: "tunai" }, cookie);
-    expect(dup.status).toBe(400);
+    expect(dup.status).toBe(422);
     expect(await dup.text()).toContain("sudah ada");
 
     const kosong = await kirimForm(app, "/pengaturan/metode-bayar", { nama: " " }, cookie);
-    expect(kosong.status).toBe(400);
+    expect(kosong.status).toBe(422);
     expect(await kosong.text()).toContain("wajib diisi");
 
     const row = db.query("SELECT id FROM metode_bayar WHERE nama = 'Kartu Debit'").get() as { id: number };

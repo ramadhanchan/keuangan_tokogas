@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
-import { ambilUkuran } from "./katalog";
+import { ambilGas, ambilUkuran } from "./katalog";
 
 export interface SaldoStok {
   ukuran_tabung_id: number;
@@ -77,10 +77,16 @@ export function catatPergerakan(
   const isiBaru = saldo.qty_isi + input.delta_isi;
   const kosongBaru = saldo.qty_kosong + input.delta_kosong;
   if (isiBaru < 0) {
-    throw new AppError(input.pesanGagal ?? "Stok Isi tidak mencukupi");
+    throw new AppError(input.pesanGagal ?? "Stok Isi tidak mencukupi", {
+      status: 409,
+      kode: "stok_tidak_cukup"
+    });
   }
   if (kosongBaru < 0) {
-    throw new AppError(input.pesanGagal ?? "Stok Kosong tidak mencukupi");
+    throw new AppError(input.pesanGagal ?? "Stok Kosong tidak mencukupi", {
+      status: 409,
+      kode: "stok_tidak_cukup"
+    });
   }
   if (input.delta_isi === 0 && input.delta_kosong === 0) return 0;
   db.query(
@@ -117,7 +123,14 @@ export function sesuaikanStok(
     catatan?: string | null;
   }
 ): number {
-  ambilUkuran(db, input.ukuran_tabung_id);
+  const ukuran = ambilUkuran(db, input.ukuran_tabung_id);
+  const gas = ambilGas(db, ukuran.gas_id);
+  if (!ukuran.aktif || !gas.aktif) {
+    throw new AppError(
+      `Ukuran Tabung "${gas.nama} — ${ukuran.label}" sudah nonaktif`,
+      { status: 422, kode: "master_tidak_aktif" }
+    );
+  }
   if (input.delta_isi === 0 && input.delta_kosong === 0) {
     throw new AppError("Isi minimal salah satu delta Stok Isi atau Stok Kosong");
   }
