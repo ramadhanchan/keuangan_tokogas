@@ -11,7 +11,8 @@
     "db:seed": "bun scripts/seed.ts",
     "db:backup": "bun scripts/backup.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "bun run typecheck && bun test"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

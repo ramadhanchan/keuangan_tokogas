@@ -64,6 +64,7 @@ bun run css:watch
 | `bun run db:backup` | Membuat backup SQLite konsisten ke `data/backup/` (bisa beri path tujuan) |
 | `bun test` | Menjalankan seluruh test |
 | `bun run typecheck` | Pemeriksaan tipe TypeScript |
+| `bun run check` | Typecheck + seluruh test (dipakai juga oleh CI) |
 
 ## Database dan Backup
 
@@ -83,10 +84,12 @@ bun run db:backup /path/backup-toko.sqlite
 
 - `src/toko/server.ts` — entry point server Bun
 - `src/toko/app.tsx` — aplikasi Hono, middleware autentikasi, dan route
-- `src/toko/services/` — aturan domain (katalog, stok, pembelian, transaksi, pembayaran, biaya, laporan)
-- `src/toko/routes/` — handler HTTP dan tampilan halaman
+- `src/toko/services/` — aturan domain (auth, katalog, referensi, pelanggan, stok, pembelian, pembayaran, transaksi, biaya, laporan)
+- `src/toko/lib/` — format, validasi, domain (daftar tipe layanan & mutasi), filter query
+- `src/toko/routes/` — handler HTTP dan tampilan halaman (Pengaturan dipecah per layar)
 - `src/toko/migrations/` — migrasi SQL
-- `tests/` — test integrasi melalui seam HTTP dengan SQLite `:memory:`
+- `tests/` — test integrasi melalui seam HTTP dengan SQLite `:memory:`; `tests/00-infrastruktur.test.ts` untuk invariant keamanan/skema dan `tests/00-konvensi.test.ts` untuk aturan mekanis
+- `CODING_STANDARDS.md` dan `docs/agents/reviewing.md` — panduan review
 
 ## Pengujian
 

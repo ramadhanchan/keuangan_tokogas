@@ -7,6 +7,13 @@ Dokumen ini merancang bentuk sistem sebelum implementasi. Istilah domain mengiku
 Keputusan stack dan **HPP** tetap merujuk [ADR-0001](./adr/0001-stack-ringan-bun-hono-sqlite.md)
 dan [ADR-0002](./adr/0002-pembelian-supplier-dan-hpp-rata-rata.md).
 
+> **Catatan implementasi aktual:** struktur kode saat ini memakai `services/{auth,katalog,referensi,pelanggan,stok,pembelian,pembayaran,transaksi,biaya,laporan}.ts`
+> dan `lib/{format,validation,domain,filter}.ts`; Harga berada di `katalog`, Supplier/Metode Bayar/Kategori Biaya di `referensi`, Pelanggan di `pelanggan`.
+> `laporan` hanya orkestrasi tanpa SQL. Tabel `seed_meta` (migrasi 002) dan kolom `pemilik.session_version` (migrasi 003) ditambahkan.
+> Mapping error menambah 403 (CSRF) dan 429 (rate-limit); tidak ada port `Jam` terpisah — test batas WIB memakai `setSystemTime`.
+> Test skrip memakai DB file sementara di `tests/01-fondasi.test.ts`; konvensi mekanis dicek lewat `tests/00-konvensi.test.ts` dan invariant keamanan/skema lewat `tests/00-infrastruktur.test.ts`.
+> Bagian di bawah tetap menjadi niat desain; jika berbeda dengan catatan ini, catatan ini yang mencerminkan kode.
+
 ---
 
 ## 1. Bentuk Sistem
