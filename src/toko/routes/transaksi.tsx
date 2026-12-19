@@ -13,13 +13,10 @@ import {
   uangSchema,
   bulatSchema
 } from "../lib/validation";
-import { daftarUkuran } from "../services/katalog";
-import {
-  daftarHarga,
-  daftarMetodeBayar,
-  daftarPelanggan,
-  ambilPelangganUmum
-} from "../services/master";
+import { daftarHarga, daftarUkuran } from "../services/katalog";
+import { ambilPelangganUmum, daftarPelanggan } from "../services/pelanggan";
+import { daftarMetodeBayar } from "../services/referensi";
+import { TIPE_LAYANAN } from "../lib/domain";
 import { ambilHpp } from "../services/pembelian";
 import {
   ambilTransaksi,
@@ -52,7 +49,7 @@ const skemaItem = z.object({
     .coerce.number({ error: "Ukuran Tabung wajib dipilih" })
     .int()
     .min(1, "Ukuran Tabung wajib dipilih"),
-  tipe_layanan: z.enum(["isi_ulang", "tukar_tabung", "jual_tabung"], {
+  tipe_layanan: z.enum([...TIPE_LAYANAN], {
     error: "Tipe layanan tidak valid"
   }),
   qty: bulatSchema("Qty", 1)

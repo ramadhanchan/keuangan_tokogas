@@ -14,7 +14,8 @@ import {
   bulatSchema
 } from "../lib/validation";
 import { daftarUkuran } from "../services/katalog";
-import { daftarMetodeBayar, daftarSupplier } from "../services/master";
+import { daftarMetodeBayar, daftarSupplier } from "../services/referensi";
+import { LABEL_MUTASI, MUTASI_PEMBELIAN } from "../lib/domain";
 import {
   ambilPembelian,
   catatPembelian,
@@ -48,7 +49,7 @@ const skemaItem = z.object({
     .coerce.number({ error: "Ukuran Tabung wajib dipilih" })
     .int()
     .min(1, "Ukuran Tabung wajib dipilih"),
-  mutasi: z.enum(["isi_masuk", "kosong_ke_isi", "kosong_masuk"], {
+  mutasi: z.enum([...MUTASI_PEMBELIAN], {
     error: "Mutasi tidak valid"
   }),
   qty: bulatSchema("Qty", 1),
@@ -69,9 +70,9 @@ function barisItemPembelian(ukuranList: ReturnType<typeof daftarUkuran>) {
       </td>
       <td>
         <select class="input" name="item_mutasi">
-          <option value="isi_masuk">Isi masuk</option>
-          <option value="kosong_ke_isi">Kosong→Isi</option>
-          <option value="kosong_masuk">Kosong masuk</option>
+          {MUTASI_PEMBELIAN.map((mutasi) => (
+            <option value={mutasi}>{LABEL_MUTASI[mutasi]}</option>
+          ))}
         </select>
       </td>
       <td>

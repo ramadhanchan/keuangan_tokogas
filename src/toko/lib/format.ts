@@ -1,3 +1,10 @@
+import {
+  LABEL_MUTASI,
+  LABEL_TIPE_LAYANAN,
+  type MutasiPembelian,
+  type TipeLayanan
+} from "./domain";
+
 export const ZONA_WAKTU = "Asia/Jakarta";
 
 export function tanggalHariIni(): string {
@@ -53,29 +60,11 @@ export function formatTanggal(iso: string): string {
 }
 
 export function labelTipeLayanan(tipe: string): string {
-  switch (tipe) {
-    case "isi_ulang":
-      return "Isi Ulang";
-    case "tukar_tabung":
-      return "Tukar Tabung";
-    case "jual_tabung":
-      return "Jual Tabung";
-    default:
-      return tipe;
-  }
+  return LABEL_TIPE_LAYANAN[tipe as TipeLayanan] ?? tipe;
 }
 
 export function labelMutasi(mutasi: string): string {
-  switch (mutasi) {
-    case "isi_masuk":
-      return "Isi masuk";
-    case "kosong_ke_isi":
-      return "Kosong→Isi";
-    case "kosong_masuk":
-      return "Kosong masuk";
-    default:
-      return mutasi;
-  }
+  return LABEL_MUTASI[mutasi as MutasiPembelian] ?? mutasi;
 }
 
 export function labelSumber(sumber: string): string {

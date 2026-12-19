@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
-import { ambilKategoriBiaya } from "./master";
+import { buatKondisiQuery, klausaWhere, tambahFilterRentangTanggal } from "../lib/filter";
+import { ambilKategoriBiaya } from "./referensi";
 
 export interface BiayaOperasional {
   id: number;
@@ -39,24 +40,40 @@ export function daftarBiaya(
   db: Database,
   opsi: { dari?: string; sampai?: string } = {}
 ): BiayaOperasional[] {
-  const syarat: string[] = [];
-  const params: string[] = [];
-  if (opsi.dari) {
-    syarat.push("b.tanggal >= ?");
-    params.push(opsi.dari);
-  }
-  if (opsi.sampai) {
-    syarat.push("b.tanggal <= ?");
-    params.push(opsi.sampai);
-  }
-  const where = syarat.length ? `WHERE ${syarat.join(" AND ")}` : "";
+  const kondisi = buatKondisiQuery();
+  tambahFilterRentangTanggal(kondisi, "b.tanggal", opsi);
   return db
     .query(
       `SELECT b.*, k.nama AS kategori_nama
        FROM biaya_operasional b
        JOIN kategori_biaya k ON k.id = b.kategori_biaya_id
-       ${where}
+       ${klausaWhere(kondisi)}
        ORDER BY b.tanggal DESC, b.id DESC`
     )
-    .all(...params) as BiayaOperasional[];
+    .all(...kondisi.params) as BiayaOperasional[];
+}
+
+export function totalBiayaPeriode(db: Database, dari: string, sampai: string): number {
+  return (db
+    .query(
+      "SELECT COALESCE(SUM(nominal), 0) AS total FROM biaya_operasional WHERE tanggal BETWEEN ? AND ?"
+    )
+    .get(dari, sampai) as { total: number }).total;
+}
+
+export function biayaPerKategoriPeriode(
+  db: Database,
+  dari: string,
+  sampai: string
+): { kategori_nama: string; total: number }[] {
+  return db
+    .query(
+      `SELECT k.nama AS kategori_nama, COALESCE(SUM(b.nominal), 0) AS total
+       FROM biaya_operasional b
+       JOIN kategori_biaya k ON k.id = b.kategori_biaya_id
+       WHERE b.tanggal BETWEEN ? AND ?
+       GROUP BY k.id
+       ORDER BY total DESC, k.id`
+    )
+    .all(dari, sampai) as { kategori_nama: string; total: number }[];
 }

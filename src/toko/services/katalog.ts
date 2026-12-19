@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
+import type { TipeLayanan } from "../lib/domain";
 
 export interface Gas {
   id: number;
@@ -180,4 +181,106 @@ export function hapusUkuran(db: Database, id: number): void {
     db.query("DELETE FROM ukuran_tabung WHERE id = ?").run(id);
   });
   jalankan();
+}
+
+export interface Harga {
+  id: number;
+  ukuran_tabung_id: number;
+  tipe_layanan: TipeLayanan;
+  nominal: number;
+  aktif: number;
+  diubah_at: string;
+  ukuran_label?: string;
+  gas_nama?: string;
+  hpp_rata?: number;
+}
+
+export function daftarHarga(
+  db: Database,
+  opsi: { aktifSaja?: boolean; ukuranId?: number } = {}
+): Harga[] {
+  const syarat: string[] = [];
+  const params: (number | string)[] = [];
+  if (opsi.aktifSaja) syarat.push("h.aktif = 1 AND u.aktif = 1 AND g.aktif = 1");
+  if (opsi.ukuranId) {
+    syarat.push("h.ukuran_tabung_id = ?");
+    params.push(opsi.ukuranId);
+  }
+  const where = syarat.length ? `WHERE ${syarat.join(" AND ")}` : "";
+  return db
+    .query(
+      `SELECT h.*, u.label AS ukuran_label, g.nama AS gas_nama,
+              COALESCE(hp.avg_cost, 0) AS hpp_rata
+       FROM harga h
+       JOIN ukuran_tabung u ON u.id = h.ukuran_tabung_id
+       JOIN gas g ON g.id = u.gas_id
+       LEFT JOIN hpp_pool hp ON hp.ukuran_tabung_id = h.ukuran_tabung_id
+       ${where}
+       ORDER BY g.id, u.urutan, u.id, h.tipe_layanan`
+    )
+    .all(...params) as Harga[];
+}
+
+export function ambilHargaAktif(
+  db: Database,
+  ukuranTabungId: number,
+  tipeLayanan: TipeLayanan
+): Harga | null {
+  return (
+    (db
+      .query(
+        `SELECT h.* FROM harga h
+         JOIN ukuran_tabung u ON u.id = h.ukuran_tabung_id
+         JOIN gas g ON g.id = u.gas_id
+         WHERE h.ukuran_tabung_id = ? AND h.tipe_layanan = ? AND h.aktif = 1 AND u.aktif = 1 AND g.aktif = 1`
+      )
+      .get(ukuranTabungId, tipeLayanan) as Harga | null) ?? null
+  );
+}
+
+export function tetapkanHarga(
+  db: Database,
+  input: { ukuran_tabung_id: number; tipe_layanan: TipeLayanan; nominal: number }
+): number {
+  const ukuran = ambilUkuran(db, input.ukuran_tabung_id);
+  const gas = ambilGas(db, ukuran.gas_id);
+  if (!ukuran.aktif || !gas.aktif) {
+    throw new AppError(
+      `Ukuran Tabung "${gas.nama} — ${ukuran.label}" sudah nonaktif`,
+      { status: 422, kode: "master_tidak_aktif" }
+    );
+  }
+  const ada = db
+    .query("SELECT id FROM harga WHERE ukuran_tabung_id = ? AND tipe_layanan = ?")
+    .get(input.ukuran_tabung_id, input.tipe_layanan) as { id: number } | null;
+  if (ada) {
+    db.query("UPDATE harga SET nominal = ?, aktif = 1, diubah_at = ? WHERE id = ?").run(
+      input.nominal,
+      nowIso(),
+      ada.id
+    );
+    return ada.id;
+  }
+  const res = db
+    .query(
+      "INSERT INTO harga (ukuran_tabung_id, tipe_layanan, nominal, aktif, diubah_at) VALUES (?, ?, ?, 1, ?)"
+    )
+    .run(input.ukuran_tabung_id, input.tipe_layanan, input.nominal, nowIso());
+  return Number(res.lastInsertRowid);
+}
+
+export function ubahNominalHarga(db: Database, id: number, nominal: number): void {
+  const ada = db.query("SELECT id FROM harga WHERE id = ?").get(id);
+  if (!ada) throw new AppError("Harga tidak ditemukan", 404);
+  db.query("UPDATE harga SET nominal = ?, diubah_at = ? WHERE id = ?").run(nominal, nowIso(), id);
+}
+
+export function aturAktifHarga(db: Database, id: number, aktif: boolean): void {
+  const ada = db.query("SELECT id FROM harga WHERE id = ?").get(id);
+  if (!ada) throw new AppError("Harga tidak ditemukan", 404);
+  db.query("UPDATE harga SET aktif = ?, diubah_at = ? WHERE id = ?").run(
+    aktif ? 1 : 0,
+    nowIso(),
+    id
+  );
 }

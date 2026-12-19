@@ -10,11 +10,11 @@ import {
   hapusPelanggan,
   tambahPelanggan,
   ubahPelanggan
-} from "../services/master";
+} from "../services/pelanggan";
 import {
   daftarTransaksiPelanggan,
   totalPiutangPelanggan
-} from "../services/laporan";
+} from "../services/transaksi";
 import { formatRupiah, formatTanggal } from "../lib/format";
 import { Layout, PesanSukses } from "../views/layout";
 

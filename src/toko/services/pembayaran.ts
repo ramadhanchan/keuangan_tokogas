@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
-import { ambilMetodeBayar } from "./master";
+import { ambilMetodeBayar } from "./referensi";
 import { formatRupiah } from "../lib/format";
 
 export interface PembayaranInput {

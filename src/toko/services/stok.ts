@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
+import { buatKondisiQuery, klausaWhere, tambahFilterRentangTanggal } from "../lib/filter";
 import { ambilGas, ambilUkuran } from "./katalog";
 
 export interface SaldoStok {
@@ -154,31 +155,22 @@ export function daftarPergerakan(
   db: Database,
   opsi: { dari?: string; sampai?: string; ukuranId?: number } = {}
 ): PergerakanStok[] {
-  const syarat: string[] = [];
-  const params: (string | number)[] = [];
-  if (opsi.dari) {
-    syarat.push("m.tanggal >= ?");
-    params.push(opsi.dari);
-  }
-  if (opsi.sampai) {
-    syarat.push("m.tanggal <= ?");
-    params.push(opsi.sampai);
-  }
+  const kondisi = buatKondisiQuery();
+  tambahFilterRentangTanggal(kondisi, "m.tanggal", opsi);
   if (opsi.ukuranId) {
-    syarat.push("m.ukuran_tabung_id = ?");
-    params.push(opsi.ukuranId);
+    kondisi.syarat.push("m.ukuran_tabung_id = ?");
+    kondisi.params.push(opsi.ukuranId);
   }
-  const where = syarat.length ? `WHERE ${syarat.join(" AND ")}` : "";
   return db
     .query(
       `SELECT m.*, u.label AS ukuran_label, g.nama AS gas_nama
        FROM stok_movement m
        JOIN ukuran_tabung u ON u.id = m.ukuran_tabung_id
        JOIN gas g ON g.id = u.gas_id
-       ${where}
+       ${klausaWhere(kondisi)}
        ORDER BY m.tanggal DESC, m.id DESC`
     )
-    .all(...params) as PergerakanStok[];
+    .all(...kondisi.params) as PergerakanStok[];
 }
 
 export function totalNilaiStokIsi(db: Database): number {

@@ -1,12 +1,38 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
-import { ambilUkuran } from "./katalog";
-import { ambilHargaAktif, ambilPelanggan, ambilMetodeBayar, type TipeLayanan } from "./master";
+import type { TipeLayanan } from "../lib/domain";
+import { buatKondisiQuery, klausaWhere, tambahFilterRentangTanggal } from "../lib/filter";
+import { ambilGas, ambilHargaAktif, ambilUkuran } from "./katalog";
+import { ambilPelanggan } from "./pelanggan";
+import { ambilMetodeBayar } from "./referensi";
 import { ambilHpp } from "./pembelian";
 import { catatPergerakan } from "./stok";
 import { sisipkanPembayaran } from "./pembayaran";
-import type { RingkasanTransaksi } from "./laporan";
+
+export interface RingkasanTransaksi {
+  id: number;
+  pelanggan_id: number;
+  pelanggan_nama?: string;
+  tanggal: string;
+  catatan: string | null;
+  total: number;
+  dibayar: number;
+  sisa: number;
+  status_bayar: "lunas" | "piutang";
+}
+
+const SQL_DIBAYAR =
+  "COALESCE((SELECT SUM(p.nominal) FROM pembayaran p WHERE p.transaksi_id = t.id), 0)";
+
+function lengkapiStatusPelunasan(
+  rows: Omit<RingkasanTransaksi, "sisa" | "status_bayar">[]
+): RingkasanTransaksi[] {
+  return rows.map((r) => {
+    const sisa = Math.max(0, r.total - r.dibayar);
+    return { ...r, sisa, status_bayar: sisa === 0 ? "lunas" : "piutang" };
+  });
+}
 
 export interface ItemTransaksiInput {
   ukuran_tabung_id: number;
@@ -73,10 +99,8 @@ export function catatTransaksi(db: Database, input: TransaksiInput): number {
 
   const siap = input.items.map((item) => {
     const ukuran = ambilUkuran(db, item.ukuran_tabung_id);
-    const gas = db.query("SELECT aktif FROM gas WHERE id = ?").get(ukuran.gas_id) as {
-      aktif: number;
-    } | null;
-    if (!ukuran.aktif || !gas?.aktif) {
+    const gas = ambilGas(db, ukuran.gas_id);
+    if (!ukuran.aktif || !gas.aktif) {
       throw new AppError(
         `Ukuran Tabung "${ukuran.gas_nama} — ${ukuran.label}" sudah nonaktif`
       );
@@ -191,35 +215,166 @@ export function daftarTransaksi(
   db: Database,
   opsi: { dari?: string; sampai?: string; status?: "lunas" | "piutang" | "" } = {}
 ): RingkasanTransaksi[] {
-  const syarat: string[] = [];
-  const params: string[] = [];
-  if (opsi.dari) {
-    syarat.push("t.tanggal >= ?");
-    params.push(opsi.dari);
-  }
-  if (opsi.sampai) {
-    syarat.push("t.tanggal <= ?");
-    params.push(opsi.sampai);
-  }
-  const where = syarat.length ? `WHERE ${syarat.join(" AND ")}` : "";
+  const kondisi = buatKondisiQuery();
+  tambahFilterRentangTanggal(kondisi, "t.tanggal", opsi);
   const rows = db
     .query(
       `SELECT t.id, t.pelanggan_id, pel.nama AS pelanggan_nama, t.tanggal, t.catatan, t.total,
-              COALESCE((SELECT SUM(p.nominal) FROM pembayaran p WHERE p.transaksi_id = t.id), 0) AS dibayar
+              ${SQL_DIBAYAR} AS dibayar
        FROM transaksi t
        JOIN pelanggan pel ON pel.id = t.pelanggan_id
-       ${where}
+       ${klausaWhere(kondisi)}
        ORDER BY t.tanggal DESC, t.id DESC`
     )
-    .all(...params) as Omit<RingkasanTransaksi, "sisa" | "status_bayar">[];
-  let hasil = rows.map((r) => {
-    const sisa = Math.max(0, r.total - r.dibayar);
-    return { ...r, sisa, status_bayar: sisa === 0 ? ("lunas" as const) : ("piutang" as const) };
-  });
+    .all(...kondisi.params) as Omit<RingkasanTransaksi, "sisa" | "status_bayar">[];
+  let hasil = lengkapiStatusPelunasan(rows);
   if (opsi.status === "lunas" || opsi.status === "piutang") {
     hasil = hasil.filter((t) => t.status_bayar === opsi.status);
   }
   return hasil;
+}
+
+export function daftarTransaksiPelanggan(
+  db: Database,
+  pelangganId: number
+): RingkasanTransaksi[] {
+  const rows = db
+    .query(
+      `SELECT t.id, t.pelanggan_id, t.tanggal, t.catatan, t.total,
+              ${SQL_DIBAYAR} AS dibayar
+       FROM transaksi t
+       WHERE t.pelanggan_id = ?
+       ORDER BY t.tanggal DESC, t.id DESC`
+    )
+    .all(pelangganId) as Omit<RingkasanTransaksi, "sisa" | "status_bayar">[];
+  return lengkapiStatusPelunasan(rows);
+}
+
+export function totalPiutangPelanggan(db: Database, pelangganId: number): number {
+  return daftarTransaksiPelanggan(db, pelangganId).reduce((a, t) => a + t.sisa, 0);
+}
+
+export function piutangPerPelanggan(
+  db: Database
+): { pelanggan_id: number; nama: string; total: number }[] {
+  return db
+    .query(
+      `SELECT pel.id AS pelanggan_id, pel.nama,
+              SUM(t.total - ${SQL_DIBAYAR}) AS total
+       FROM transaksi t
+       JOIN pelanggan pel ON pel.id = t.pelanggan_id
+       WHERE t.total > ${SQL_DIBAYAR}
+       GROUP BY pel.id, pel.nama
+       ORDER BY total DESC, pel.id`
+    )
+    .all() as { pelanggan_id: number; nama: string; total: number }[];
+}
+
+export interface ItemIsiUlangTerbuka {
+  id: number;
+  transaksi_id: number;
+  tanggal: string;
+  pelanggan_nama: string;
+  gas_nama: string;
+  ukuran_label: string;
+  qty: number;
+}
+
+export function itemIsiUlangTerbuka(db: Database): ItemIsiUlangTerbuka[] {
+  return db
+    .query(
+      `SELECT ti.id, ti.transaksi_id, t.tanggal, pel.nama AS pelanggan_nama,
+              g.nama AS gas_nama, u.label AS ukuran_label, ti.qty
+       FROM transaksi_item ti
+       JOIN transaksi t ON t.id = ti.transaksi_id
+       JOIN pelanggan pel ON pel.id = t.pelanggan_id
+       JOIN ukuran_tabung u ON u.id = ti.ukuran_tabung_id
+       JOIN gas g ON g.id = u.gas_id
+       WHERE ti.tipe_layanan = 'isi_ulang' AND ti.status = 'diterima'
+       ORDER BY t.tanggal DESC, ti.id DESC`
+    )
+    .all() as ItemIsiUlangTerbuka[];
+}
+
+export interface RingkasanTransaksiPeriode {
+  omzet: number;
+  hpp: number;
+  omzetPerTipe: { tipe_layanan: string; total: number }[];
+  omzetPerUkuran: {
+    gas_nama: string;
+    ukuran_label: string;
+    satuan: string;
+    total: number;
+  }[];
+  hppPerUkuran: {
+    gas_nama: string;
+    ukuran_label: string;
+    satuan: string;
+    total: number;
+  }[];
+}
+
+export function ringkasanTransaksiPeriode(
+  db: Database,
+  dari: string,
+  sampai: string
+): RingkasanTransaksiPeriode {
+  const omzet = (db
+    .query(
+      `SELECT COALESCE(SUM(ti.qty * ti.harga_satuan), 0) AS total
+       FROM transaksi_item ti JOIN transaksi t ON t.id = ti.transaksi_id
+       WHERE t.tanggal BETWEEN ? AND ?`
+    )
+    .get(dari, sampai) as { total: number }).total;
+  const hpp = (db
+    .query(
+      `SELECT COALESCE(SUM(ti.qty * ti.hpp_satuan), 0) AS total
+       FROM transaksi_item ti JOIN transaksi t ON t.id = ti.transaksi_id
+       WHERE t.tanggal BETWEEN ? AND ?`
+    )
+    .get(dari, sampai) as { total: number }).total;
+  const omzetPerTipe = db
+    .query(
+      `SELECT ti.tipe_layanan, COALESCE(SUM(ti.qty * ti.harga_satuan), 0) AS total
+       FROM transaksi_item ti JOIN transaksi t ON t.id = ti.transaksi_id
+       WHERE t.tanggal BETWEEN ? AND ?
+       GROUP BY ti.tipe_layanan
+       ORDER BY ti.tipe_layanan`
+    )
+    .all(dari, sampai) as { tipe_layanan: string; total: number }[];
+  const omzetPerUkuran = db
+    .query(
+      `SELECT g.nama AS gas_nama, u.label AS ukuran_label, u.satuan,
+              COALESCE(SUM(ti.qty * ti.harga_satuan), 0) AS total
+       FROM transaksi_item ti
+       JOIN transaksi t ON t.id = ti.transaksi_id
+       JOIN ukuran_tabung u ON u.id = ti.ukuran_tabung_id
+       JOIN gas g ON g.id = u.gas_id
+       WHERE t.tanggal BETWEEN ? AND ?
+       GROUP BY u.id
+       ORDER BY g.id, u.urutan, u.id`
+    )
+    .all(dari, sampai) as RingkasanTransaksiPeriode["omzetPerUkuran"];
+  const hppPerUkuran = db
+    .query(
+      `SELECT g.nama AS gas_nama, u.label AS ukuran_label, u.satuan,
+              COALESCE(SUM(ti.qty * ti.hpp_satuan), 0) AS total
+       FROM transaksi_item ti
+       JOIN transaksi t ON t.id = ti.transaksi_id
+       JOIN ukuran_tabung u ON u.id = ti.ukuran_tabung_id
+       JOIN gas g ON g.id = u.gas_id
+       WHERE t.tanggal BETWEEN ? AND ?
+       GROUP BY u.id
+       ORDER BY g.id, u.urutan, u.id`
+    )
+    .all(dari, sampai) as RingkasanTransaksiPeriode["hppPerUkuran"];
+  return { omzet, hpp, omzetPerTipe, omzetPerUkuran, hppPerUkuran };
+}
+
+export function ringkasanPembayaranPeriode(db: Database, dari: string, sampai: string): number {
+  return (db
+    .query("SELECT COALESCE(SUM(nominal), 0) AS total FROM pembayaran WHERE tanggal BETWEEN ? AND ?")
+    .get(dari, sampai) as { total: number }).total;
 }
 
 export function ambilTransaksi(
@@ -295,4 +450,3 @@ export function selesaikanItemIsiUlang(
     "UPDATE transaksi_item SET status = 'selesai', selesai_at = ? WHERE id = ?"
   ).run(nowIso(), itemId);
 }
-

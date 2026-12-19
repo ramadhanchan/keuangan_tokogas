@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { Pemilik } from "../services/auth";
 import { parseDengan, tanggalSchema, teksOpsional, uangSchema } from "../lib/validation";
-import { daftarKategoriBiaya } from "../services/master";
+import { daftarKategoriBiaya } from "../services/referensi";
 import { catatBiaya, daftarBiaya } from "../services/biaya";
 import { formatRupiah, formatTanggal, tanggalHariIni, validTanggal } from "../lib/format";
 import { Layout, PesanSukses } from "../views/layout";

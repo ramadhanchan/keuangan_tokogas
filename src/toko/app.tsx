@@ -7,7 +7,10 @@ import { AppError } from "./errors";
 import { NAMA_COOKIE_SESI, ambilPemilik, tokenSesiValid, type Pemilik } from "./services/auth";
 import { daftarkanAuth } from "./routes/auth";
 import { daftarkanPengaturan } from "./routes/pengaturan";
-import { daftarkanPengaturanMaster } from "./routes/pengaturan-master";
+import { daftarkanPengaturanHarga } from "./routes/pengaturan-harga";
+import { daftarkanPengaturanReferensi } from "./routes/pengaturan-referensi";
+import { daftarkanPengaturanSupplier } from "./routes/pengaturan-supplier";
+import { daftarkanPengaturanAkun } from "./routes/pengaturan-akun";
 import { daftarkanPelanggan } from "./routes/pelanggan";
 import { daftarkanStok } from "./routes/stok";
 import { daftarkanPembelian } from "./routes/pembelian";
@@ -143,7 +146,10 @@ export function createApp(deps: Deps): Hono<AppEnv> {
 
   daftarkanAuth(app, { db, secret });
   daftarkanPengaturan(app, { db });
-  daftarkanPengaturanMaster(app, { db });
+  daftarkanPengaturanHarga(app, { db });
+  daftarkanPengaturanReferensi(app, { db });
+  daftarkanPengaturanSupplier(app, { db });
+  daftarkanPengaturanAkun(app, { db });
   daftarkanPelanggan(app, { db });
   daftarkanStok(app, { db });
   daftarkanPembelian(app, { db });

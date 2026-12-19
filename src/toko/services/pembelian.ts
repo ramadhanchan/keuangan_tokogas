@@ -1,11 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { AppError } from "../errors";
 import { nowIso } from "../db";
+import type { MutasiPembelian } from "../lib/domain";
+import { buatKondisiQuery, klausaWhere, tambahFilterRentangTanggal } from "../lib/filter";
 import { ambilGas, ambilUkuran } from "./katalog";
-import { ambilMetodeBayar, ambilSupplier } from "./master";
+import { ambilMetodeBayar, ambilSupplier } from "./referensi";
 import { catatPergerakan } from "./stok";
-
-export type MutasiPembelian = "isi_masuk" | "kosong_ke_isi" | "kosong_masuk";
 
 export interface ItemPembelianInput {
   ukuran_tabung_id: number;
@@ -143,27 +143,26 @@ export function daftarPembelian(
   db: Database,
   opsi: { dari?: string; sampai?: string } = {}
 ): Pembelian[] {
-  const syarat: string[] = [];
-  const params: string[] = [];
-  if (opsi.dari) {
-    syarat.push("p.tanggal >= ?");
-    params.push(opsi.dari);
-  }
-  if (opsi.sampai) {
-    syarat.push("p.tanggal <= ?");
-    params.push(opsi.sampai);
-  }
-  const where = syarat.length ? `WHERE ${syarat.join(" AND ")}` : "";
+  const kondisi = buatKondisiQuery();
+  tambahFilterRentangTanggal(kondisi, "p.tanggal", opsi);
   return db
     .query(
       `SELECT p.*, s.nama AS supplier_nama, m.nama AS metode_nama
        FROM pembelian_supplier p
        JOIN supplier s ON s.id = p.supplier_id
        JOIN metode_bayar m ON m.id = p.metode_bayar_id
-       ${where}
+       ${klausaWhere(kondisi)}
        ORDER BY p.tanggal DESC, p.id DESC`
     )
-    .all(...params) as Pembelian[];
+    .all(...kondisi.params) as Pembelian[];
+}
+
+export function totalPembelianPeriode(db: Database, dari: string, sampai: string): number {
+  return (db
+    .query(
+      "SELECT COALESCE(SUM(total), 0) AS total FROM pembelian_supplier WHERE tanggal BETWEEN ? AND ?"
+    )
+    .get(dari, sampai) as { total: number }).total;
 }
 
 export function ambilPembelian(
