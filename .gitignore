@@ -32,6 +32,9 @@ coverage
 .cache
 *.tsbuildinfo
 
+# local preference memory
+.commandcode/taste/
+
 # IDE / OS
 .idea
 .DS_Store
