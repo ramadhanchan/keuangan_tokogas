@@ -61,6 +61,7 @@ bun run css:watch
 | `bun run css:watch` | Watch perubahan Tailwind CSS |
 | `bun run db:migrate` | Menjalankan migrasi SQL |
 | `bun run db:seed` | Menjalankan seed awal (idempoten) |
+| `bun run db:seed-demo` | Mengisi data demo (katalog, harga, supplier, pelanggan, transaksi) untuk uji coba lokal |
 | `bun run db:backup` | Membuat backup SQLite konsisten ke `data/backup/` (bisa beri path tujuan) |
 | `bun test` | Menjalankan seluruh test |
 | `bun run typecheck` | Pemeriksaan tipe TypeScript |
@@ -95,6 +96,7 @@ bun run db:backup /path/backup-toko.sqlite
 
 ```bash
 bun test
+bun run check   # typecheck + semua test, dijalankan juga oleh CI
 ```
 
-Setiap test membuat database SQLite `:memory:` baru, menjalankan migrasi dan seed, lalu berinteraksi lewat HTTP in-process (tanpa membuka port).
+Setiap test perilaku membuat database SQLite `:memory:` baru, menjalankan migrasi dan seed, lalu berinteraksi lewat HTTP in-process (tanpa membuka port). Test skrip/infrastruktur di `01-fondasi` dan `00-infrastruktur` memakai file DB sementara di direktori temp; `00-konvensi` memeriksa aturan mekanis (seam HTTP dan pesan validasi).
