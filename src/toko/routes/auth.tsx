@@ -9,6 +9,7 @@ import {
   ambilPemilik,
   buatPemilik,
   buatTokenSesi,
+  cabutSemuaSesi,
   tokenSesiValid,
   verifikasiLogin
 } from "../services/auth";
@@ -37,8 +38,50 @@ const skemaLogin = z.object({
   password: z.string({ error: "Password wajib diisi" }).min(1, "Password wajib diisi")
 });
 
+const BATAS_GAGAL_LOGIN = 5;
+const JENDELA_GAGAL_LOGIN_MS = 15 * 60_000;
+const DURASI_BLOKIR_LOGIN_MS = 5 * 60_000;
+
 export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: string }) {
   const { db, secret } = deps;
+  const pembatasanLogin = { jumlah: 0, mulai: 0, blokirSampai: 0 };
+
+  const resetJendelaLogin = (sekarang: number) => {
+    if (
+      (pembatasanLogin.blokirSampai && sekarang >= pembatasanLogin.blokirSampai) ||
+      (pembatasanLogin.mulai && sekarang - pembatasanLogin.mulai > JENDELA_GAGAL_LOGIN_MS)
+    ) {
+      pembatasanLogin.jumlah = 0;
+      pembatasanLogin.mulai = 0;
+      pembatasanLogin.blokirSampai = 0;
+    }
+  };
+
+  const halamanLoginDenganPesan = (pesan: string) => {
+    return (
+      <AuthLayout judul="Masuk">
+        <h1 class="mb-1">Masuk</h1>
+        <div class="alert my-4">{pesan}</div>
+        <form method="post" action="/login" class="space-y-4">
+          <div>
+            <label class="label" for="username">
+              Username
+            </label>
+            <input class="input" id="username" name="username" type="text" required />
+          </div>
+          <div>
+            <label class="label" for="password">
+              Password
+            </label>
+            <input class="input" id="password" name="password" type="password" required />
+          </div>
+          <button class="btn-primary w-full" type="submit">
+            Masuk
+          </button>
+        </form>
+      </AuthLayout>
+    );
+  };
 
   app.get("/setup", (c) => {
     if (ambilPemilik(db)) return c.redirect("/login");
@@ -84,7 +127,13 @@ export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: stri
   });
 
   app.get("/login", (c) => {
-    if (tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret)) return c.redirect("/");
+    const pemilik = ambilPemilik(db);
+    if (
+      pemilik &&
+      tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret, pemilik.session_version)
+    ) {
+      return c.redirect("/");
+    }
     const pesan = c.req.query("pesan");
     return c.html(
       <AuthLayout judul="Masuk">
@@ -117,36 +166,45 @@ export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: stri
   });
 
   app.post("/login", async (c) => {
+    const sekarang = Date.now();
+    resetJendelaLogin(sekarang);
+    if (pembatasanLogin.blokirSampai > sekarang) {
+      const menit = Math.max(
+        1,
+        Math.ceil((pembatasanLogin.blokirSampai - sekarang) / 60_000)
+      );
+      return c.html(
+        halamanLoginDenganPesan(
+          `Terlalu banyak percobaan login. Coba lagi dalam ${menit} menit.`
+        ),
+        429
+      );
+    }
+
     const body = await c.req.parseBody();
     const input = parseDengan(skemaLogin, body);
     const pemilik = await verifikasiLogin(db, input.username, input.password);
     if (!pemilik) {
-      return c.html(
-        <AuthLayout judul="Masuk">
-          <h1 class="mb-1">Masuk</h1>
-          <div class="alert my-4">Username atau password salah</div>
-          <form method="post" action="/login" class="space-y-4">
-            <div>
-              <label class="label" for="username">
-                Username
-              </label>
-              <input class="input" id="username" name="username" type="text" required />
-            </div>
-            <div>
-              <label class="label" for="password">
-                Password
-              </label>
-              <input class="input" id="password" name="password" type="password" required />
-            </div>
-            <button class="btn-primary w-full" type="submit">
-              Masuk
-            </button>
-          </form>
-        </AuthLayout>,
-        401
-      );
+      const waktuGagal = Date.now();
+      if (pembatasanLogin.mulai === 0) pembatasanLogin.mulai = waktuGagal;
+      pembatasanLogin.jumlah += 1;
+      if (pembatasanLogin.jumlah >= BATAS_GAGAL_LOGIN) {
+        pembatasanLogin.blokirSampai = waktuGagal + DURASI_BLOKIR_LOGIN_MS;
+        const menit = Math.ceil(DURASI_BLOKIR_LOGIN_MS / 60_000);
+        return c.html(
+          halamanLoginDenganPesan(
+            `Terlalu banyak percobaan login. Coba lagi dalam ${menit} menit.`
+          ),
+          429
+        );
+      }
+      return c.html(halamanLoginDenganPesan("Username atau password salah"), 401);
     }
-    setCookie(c, NAMA_COOKIE_SESI, buatTokenSesi(secret), {
+
+    pembatasanLogin.jumlah = 0;
+    pembatasanLogin.mulai = 0;
+    pembatasanLogin.blokirSampai = 0;
+    setCookie(c, NAMA_COOKIE_SESI, buatTokenSesi(secret, pemilik.session_version), {
       httpOnly: true,
       sameSite: "Lax",
       path: "/",
@@ -156,6 +214,7 @@ export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: stri
   });
 
   app.post("/logout", (c) => {
+    cabutSemuaSesi(db);
     deleteCookie(c, NAMA_COOKIE_SESI, { path: "/" });
     return c.redirect("/login", 303);
   });

@@ -123,14 +123,18 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       return c.redirect("/setup", 303);
     }
     if (path === "/setup") {
-      if (tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret)) return c.redirect("/");
+      if (tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret, pemilik.session_version)) {
+        return c.redirect("/");
+      }
       return c.redirect("/login", 303);
     }
     if (path === "/login") {
-      if (tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret)) return c.redirect("/");
+      if (tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret, pemilik.session_version)) {
+        return c.redirect("/");
+      }
       return next();
     }
-    if (!tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret)) {
+    if (!tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret, pemilik.session_version)) {
       return c.redirect("/login", 303);
     }
     c.set("pemilik", pemilik);

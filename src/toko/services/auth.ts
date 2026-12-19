@@ -9,6 +9,7 @@ export interface Pemilik {
   username: string;
   password_hash: string;
   created_at: string;
+  session_version: number;
 }
 
 export function ambilPemilik(db: Database): Pemilik | null {
@@ -47,14 +48,18 @@ function tandaTangan(data: string, secret: string): string {
   return createHmac("sha256", secret).update(data).digest("hex");
 }
 
-export function buatTokenSesi(secret: string): string {
+export function buatTokenSesi(secret: string, versiSesi: number): string {
   const payload = Buffer.from(
-    JSON.stringify({ uid: 1, exp: Date.now() + UMUR_SESI_MS })
+    JSON.stringify({ uid: 1, ver: versiSesi, exp: Date.now() + UMUR_SESI_MS })
   ).toString("base64url");
   return `${payload}.${tandaTangan(payload, secret)}`;
 }
 
-export function tokenSesiValid(token: string | undefined, secret: string): boolean {
+export function tokenSesiValid(
+  token: string | undefined,
+  secret: string,
+  versiSesi: number
+): boolean {
   if (!token) return false;
   const bagian = token.split(".");
   if (bagian.length !== 2) return false;
@@ -67,10 +72,20 @@ export function tokenSesiValid(token: string | undefined, secret: string): boole
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
       uid?: number;
+      ver?: number;
       exp?: number;
     };
-    return data.uid === 1 && typeof data.exp === "number" && data.exp > Date.now();
+    return (
+      data.uid === 1 &&
+      data.ver === versiSesi &&
+      typeof data.exp === "number" &&
+      data.exp > Date.now()
+    );
   } catch {
     return false;
   }
+}
+
+export function cabutSemuaSesi(db: Database): void {
+  db.query("UPDATE pemilik SET session_version = session_version + 1 WHERE id = 1").run();
 }

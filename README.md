@@ -41,6 +41,7 @@ bun run start    # menjalankan server biasa
 - Setelah akun dibuat, halaman setup tertutup dan Pemilik masuk lewat halaman login.
 - Port dapat diubah lewat variabel lingkungan `PORT` (default `3000`).
 - Rahasia cookie sesi dibaca dari `SESSION_SECRET` bila diset; jika tidak, aplikasi membuat dan menyimpannya sekali di `data/session-secret` agar sesi tetap berlaku setelah restart.
+- Logout mencabut semua sesi (versi sesi di database dinaikkan); login dibatasi sementara setelah 5 percobaan gagal.
 
 ### Mode pengembangan CSS
 
@@ -60,25 +61,23 @@ bun run css:watch
 | `bun run css:watch` | Watch perubahan Tailwind CSS |
 | `bun run db:migrate` | Menjalankan migrasi SQL |
 | `bun run db:seed` | Menjalankan seed awal (idempoten) |
+| `bun run db:backup` | Membuat backup SQLite konsisten ke `data/backup/` (bisa beri path tujuan) |
 | `bun test` | Menjalankan seluruh test |
 | `bun run typecheck` | Pemeriksaan tipe TypeScript |
 
 ## Database dan Backup
 
-- Database SQLite tersimpan di `data/toko.sqlite` (default). Direktori `data/` di-gitignore.
+- Database SQLite tersimpan di `data/toko.sqlite` (default). Direktori `data/` di-gitignore dan dibuat dengan permission `0700`; file database `0600`.
 - Lokasi database dapat diganti dengan variabel lingkungan `TOKO_DB_PATH`.
 - Database memakai mode WAL dan foreign key aktif.
-- Untuk backup, hentikan aplikasi terlebih dahulu lalu salin file database:
+- Backup aman saat aplikasi berjalan:
 
 ```bash
-cp data/toko.sqlite data/backup-toko.sqlite
+bun run db:backup
+bun run db:backup /path/backup-toko.sqlite
 ```
 
-Alternatif yang aman saat aplikasi berjalan (jika `sqlite3` terpasang):
-
-```bash
-sqlite3 data/toko.sqlite ".backup 'data/backup-toko.sqlite'"
-```
+- Alternatif manual: hentikan aplikasi lalu salin `data/toko.sqlite`.
 
 ## Struktur Singkat
 

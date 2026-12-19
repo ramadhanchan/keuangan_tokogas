@@ -9,6 +9,7 @@
     "css:watch": "tailwindcss -i src/toko/styles.css -o public/app.css --watch",
     "db:migrate": "bun scripts/migrate.ts",
     "db:seed": "bun scripts/seed.ts",
+    "db:backup": "bun scripts/backup.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

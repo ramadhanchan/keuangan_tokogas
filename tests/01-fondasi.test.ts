@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,9 +18,9 @@ import {
   tagsDenganAtribut
 } from "./helpers";
 
-function jalankanSkrip(skrip: string, dbPath: string): void {
+function jalankanSkrip(skrip: string, dbPath: string, args: string[] = []): void {
   const hasil = Bun.spawnSync({
-    cmd: ["bun", skrip],
+    cmd: ["bun", skrip, ...args],
     cwd: process.cwd(),
     env: { ...process.env, TOKO_DB_PATH: dbPath },
     stdout: "pipe",
@@ -142,15 +142,62 @@ describe("Fondasi aplikasi dan autentikasi Pemilik", () => {
     expect(res.headers.get("location")).toBe("/login");
   });
 
-  test("logout menghapus sesi dan route kembali terkunci", async () => {
+  test("logout menghapus sesi, cookie lama tidak berlaku, dan bisa login lagi", async () => {
     const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
     const resLogout = await kirimForm(app, "/logout", {}, cookie);
     expect(resLogout.status).toBe(303);
     expect(resLogout.headers.get("location")).toBe("/login");
+
+    const replayCookieLama = await ambil(app, "/", cookie);
+    expect(replayCookieLama.status).toBe(303);
+    expect(replayCookieLama.headers.get("location")).toBe("/login");
+
     const res = await ambil(app, "/", ambilCookie(resLogout));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/login");
+
+    const loginLagi = await kirimForm(app, "/login", {
+      username: "pemilik",
+      password: "rahasia123"
+    });
+    expect(loginLagi.status).toBe(303);
+    const cookieBaru = ambilCookie(loginLagi);
+    expect((await ambil(app, "/", cookieBaru)).status).toBe(200);
+  });
+
+  test("login diblokir sementara setelah lima percobaan gagal", async () => {
+    const { app } = buatApp();
+    await kirimForm(app, "/setup", {
+      nama: "Pak Budi",
+      username: "pemilik",
+      password: "rahasia123"
+    });
+    try {
+      setSystemTime(new Date("2026-12-19T10:00:00.000Z"));
+      for (let i = 0; i < 4; i++) {
+        const res = await kirimForm(app, "/login", { username: "pemilik", password: "salah" });
+        expect(res.status).toBe(401);
+      }
+      const kelima = await kirimForm(app, "/login", { username: "pemilik", password: "salah" });
+      expect(kelima.status).toBe(429);
+      expect(await kelima.text()).toContain("Terlalu banyak percobaan login");
+
+      const saatBlokir = await kirimForm(app, "/login", {
+        username: "pemilik",
+        password: "rahasia123"
+      });
+      expect(saatBlokir.status).toBe(429);
+
+      setSystemTime(new Date("2026-12-19T10:06:00.000Z"));
+      const setelahBlokir = await kirimForm(app, "/login", {
+        username: "pemilik",
+        password: "rahasia123"
+      });
+      expect(setelahBlokir.status).toBe(303);
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("skrip migrasi dan seed idempoten, seed tahan rename, FK dan WAL aktif", async () => {
@@ -217,6 +264,20 @@ describe("Fondasi aplikasi dan autentikasi Pemilik", () => {
           expect(statSync(dbPath + suffix).mode & 0o777).toBe(0o600);
         }
       }
+
+      // Backup konsisten lewat skrip dapat dibuka dan berisi data terbaru
+      const targetBackup = join(dir, "backup-tujuan", "toko-backup.sqlite");
+      jalankanSkrip("scripts/backup.ts", dbPath, [targetBackup]);
+      expect(existsSync(targetBackup)).toBe(true);
+      expect(statSync(targetBackup).mode & 0o777).toBe(0o600);
+      const dbBackup = openDb(targetBackup);
+      const { app: appBackup } = buatApp(dbBackup);
+      const cookieBackup = await buatPemilikDanLogin(appBackup);
+      const htmlBackup = await htmlHalaman(appBackup, "/pengaturan/gas", cookieBackup);
+      expect(htmlBackup).toContain("Oksigen");
+      expect(htmlBackup).not.toContain('data-nama="O2"');
+      dbBackup.close();
+
       db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
