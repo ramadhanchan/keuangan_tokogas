@@ -7,6 +7,7 @@ import { parseDengan } from "../lib/validation";
 import {
   NAMA_COOKIE_SESI,
   ambilPemilik,
+  buatPembatasLogin,
   buatPemilik,
   buatTokenSesi,
   cabutSemuaSesi,
@@ -38,24 +39,9 @@ const skemaLogin = z.object({
   password: z.string({ error: "Password wajib diisi" }).min(1, "Password wajib diisi")
 });
 
-const BATAS_GAGAL_LOGIN = 5;
-const JENDELA_GAGAL_LOGIN_MS = 15 * 60_000;
-const DURASI_BLOKIR_LOGIN_MS = 5 * 60_000;
-
 export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: string }) {
   const { db, secret } = deps;
-  const pembatasanLogin = { jumlah: 0, mulai: 0, blokirSampai: 0 };
-
-  const resetJendelaLogin = (sekarang: number) => {
-    if (
-      (pembatasanLogin.blokirSampai && sekarang >= pembatasanLogin.blokirSampai) ||
-      (pembatasanLogin.mulai && sekarang - pembatasanLogin.mulai > JENDELA_GAGAL_LOGIN_MS)
-    ) {
-      pembatasanLogin.jumlah = 0;
-      pembatasanLogin.mulai = 0;
-      pembatasanLogin.blokirSampai = 0;
-    }
-  };
+  const pembatasLogin = buatPembatasLogin();
 
   const halamanLoginDenganPesan = (pesan: string) => {
     return (
@@ -166,16 +152,11 @@ export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: stri
   });
 
   app.post("/login", async (c) => {
-    const sekarang = Date.now();
-    resetJendelaLogin(sekarang);
-    if (pembatasanLogin.blokirSampai > sekarang) {
-      const menit = Math.max(
-        1,
-        Math.ceil((pembatasanLogin.blokirSampai - sekarang) / 60_000)
-      );
+    const sisaBlokir = pembatasLogin.sisaBlokirMenit(Date.now());
+    if (sisaBlokir !== null) {
       return c.html(
         halamanLoginDenganPesan(
-          `Terlalu banyak percobaan login. Coba lagi dalam ${menit} menit.`
+          `Terlalu banyak percobaan login. Coba lagi dalam ${sisaBlokir} menit.`
         ),
         429
       );
@@ -185,15 +166,11 @@ export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: stri
     const input = parseDengan(skemaLogin, body);
     const pemilik = await verifikasiLogin(db, input.username, input.password);
     if (!pemilik) {
-      const waktuGagal = Date.now();
-      if (pembatasanLogin.mulai === 0) pembatasanLogin.mulai = waktuGagal;
-      pembatasanLogin.jumlah += 1;
-      if (pembatasanLogin.jumlah >= BATAS_GAGAL_LOGIN) {
-        pembatasanLogin.blokirSampai = waktuGagal + DURASI_BLOKIR_LOGIN_MS;
-        const menit = Math.ceil(DURASI_BLOKIR_LOGIN_MS / 60_000);
+      const lamaBlokir = pembatasLogin.catatGagal(Date.now());
+      if (lamaBlokir !== null) {
         return c.html(
           halamanLoginDenganPesan(
-            `Terlalu banyak percobaan login. Coba lagi dalam ${menit} menit.`
+            `Terlalu banyak percobaan login. Coba lagi dalam ${lamaBlokir} menit.`
           ),
           429
         );
@@ -201,9 +178,7 @@ export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: stri
       return c.html(halamanLoginDenganPesan("Username atau password salah"), 401);
     }
 
-    pembatasanLogin.jumlah = 0;
-    pembatasanLogin.mulai = 0;
-    pembatasanLogin.blokirSampai = 0;
+    pembatasLogin.reset();
     setCookie(c, NAMA_COOKIE_SESI, buatTokenSesi(secret, pemilik.session_version), {
       httpOnly: true,
       sameSite: "Lax",

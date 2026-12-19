@@ -1,5 +1,5 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/toko/db";
@@ -66,11 +66,11 @@ describe("Fondasi aplikasi dan autentikasi Pemilik", () => {
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/login");
 
-    const loginSalah = await kirimForm(app, "/login", {
+    const loginBerhasil = await kirimForm(app, "/login", {
       username: "pemilik",
       password: "rahasia123"
     });
-    expect(loginSalah.status).toBe(303);
+    expect(loginBerhasil.status).toBe(303);
 
     const lagi = await ambil(app, "/setup");
     expect(lagi.status).toBe(303);
@@ -197,6 +197,79 @@ describe("Fondasi aplikasi dan autentikasi Pemilik", () => {
       expect(setelahBlokir.status).toBe(303);
     } finally {
       setSystemTime();
+    }
+  });
+
+  test("blokir login tidak terangkat hanya karena jendela gagal 15 menit lewat", async () => {
+    const { app } = buatApp();
+    await kirimForm(app, "/setup", {
+      nama: "Pak Budi",
+      username: "pemilik",
+      password: "rahasia123"
+    });
+    try {
+      const awal = new Date("2026-12-19T10:00:00.000Z").getTime();
+      setSystemTime(awal);
+      for (let i = 0; i < 4; i++) {
+        const res = await kirimForm(app, "/login", { username: "pemilik", password: "salah" });
+        expect(res.status).toBe(401);
+      }
+      // Percobaan ke-5 masih dalam jendela 15 menit dari percobaan pertama
+      setSystemTime(awal + 14 * 60_000);
+      const kelima = await kirimForm(app, "/login", { username: "pemilik", password: "salah" });
+      expect(kelima.status).toBe(429);
+
+      // 16 menit setelah percobaan pertama: jendela lewat, tetapi blokir (sampai 19 menit) masih aktif
+      setSystemTime(awal + 16 * 60_000);
+      const masihBlokir = await kirimForm(app, "/login", {
+        username: "pemilik",
+        password: "rahasia123"
+      });
+      expect(masihBlokir.status).toBe(429);
+
+      setSystemTime(awal + 19 * 60_000 + 1000);
+      const setelahBlokir = await kirimForm(app, "/login", {
+        username: "pemilik",
+        password: "rahasia123"
+      });
+      expect(setelahBlokir.status).toBe(303);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("password Pemilik tersimpan sebagai hash argon2id dan foreign key menolak referensi tidak valid", async () => {
+    const db = openDb(":memory:");
+    const { app } = buatApp(db);
+    await kirimForm(app, "/setup", {
+      nama: "Pak Budi",
+      username: "pemilik",
+      password: "rahasia123"
+    });
+    const baris = db.query("SELECT password_hash FROM pemilik WHERE id = 1").get() as {
+      password_hash: string;
+    };
+    expect(baris.password_hash.startsWith("$argon2id$")).toBe(true);
+    expect(() =>
+      db.run(
+        "INSERT INTO ukuran_tabung (gas_id, label, satuan, urutan, aktif, created_at) VALUES (999, '5 kg', 'kg', 1, 1, '2026-01-01')"
+      )
+    ).toThrow();
+    db.close();
+  });
+
+  test("openDb tidak mengubah permission direktori induk yang sudah ada", () => {
+    const dir = mkdtempSync(join(tmpdir(), "toko-parent-"));
+    try {
+      const induk = join(dir, "induk");
+      mkdirSync(induk, { mode: 0o755 });
+      chmodSync(induk, 0o755);
+      const db = openDb(join(induk, "toko.sqlite"));
+      expect(statSync(induk).mode & 0o777).toBe(0o755);
+      expect(statSync(join(induk, "toko.sqlite")).mode & 0o777).toBe(0o600);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -357,5 +430,17 @@ describe("Fondasi aplikasi dan autentikasi Pemilik", () => {
       headers: { Cookie: cookie, Referer: "http://localhost/biaya?dari=2026-12-19" }
     });
     expect(await sama.text()).toContain('href="/biaya?dari=2026-12-19"');
+
+    for (const referer of [
+      "http://localhost//evil.example",
+      "http://localhost/\\evil.example"
+    ]) {
+      const res = await app.request("/transaksi/999", {
+        headers: { Cookie: cookie, Referer: referer }
+      });
+      const html = await res.text();
+      expect(html).not.toContain("evil.example");
+      expect(html).toContain('href="/"');
+    }
   });
 });

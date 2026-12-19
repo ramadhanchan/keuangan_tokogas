@@ -198,3 +198,10 @@ export function ambilHpp(db: Database, ukuranTabungId: number): number {
     .get(ukuranTabungId) as { avg_cost: number } | null;
   return row?.avg_cost ?? 0;
 }
+
+export function hppSemua(db: Database): Map<number, number> {
+  const rows = db
+    .query("SELECT ukuran_tabung_id, avg_cost FROM hpp_pool")
+    .all() as { ukuran_tabung_id: number; avg_cost: number }[];
+  return new Map(rows.map((r) => [r.ukuran_tabung_id, r.avg_cost]));
+}

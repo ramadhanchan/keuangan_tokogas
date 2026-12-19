@@ -89,3 +89,56 @@ export function tokenSesiValid(
 export function cabutSemuaSesi(db: Database): void {
   db.query("UPDATE pemilik SET session_version = session_version + 1 WHERE id = 1").run();
 }
+
+const BATAS_GAGAL_LOGIN = 5;
+const JENDELA_GAGAL_LOGIN_MS = 15 * 60_000;
+const DURASI_BLOKIR_LOGIN_MS = 5 * 60_000;
+
+export interface PembatasLogin {
+  sisaBlokirMenit: (sekarang: number) => number | null;
+  catatGagal: (sekarang: number) => number | null;
+  reset: () => void;
+}
+
+export function buatPembatasLogin(): PembatasLogin {
+  const keadaan = { jumlah: 0, mulai: 0, blokirSampai: 0 };
+
+  const bersihkan = (sekarang: number) => {
+    if (keadaan.blokirSampai) {
+      if (sekarang >= keadaan.blokirSampai) {
+        keadaan.jumlah = 0;
+        keadaan.mulai = 0;
+        keadaan.blokirSampai = 0;
+      }
+      return;
+    }
+    if (keadaan.mulai && sekarang - keadaan.mulai > JENDELA_GAGAL_LOGIN_MS) {
+      keadaan.jumlah = 0;
+      keadaan.mulai = 0;
+    }
+  };
+
+  return {
+    sisaBlokirMenit(sekarang) {
+      bersihkan(sekarang);
+      if (keadaan.blokirSampai > sekarang) {
+        return Math.max(1, Math.ceil((keadaan.blokirSampai - sekarang) / 60_000));
+      }
+      return null;
+    },
+    catatGagal(sekarang) {
+      if (keadaan.mulai === 0) keadaan.mulai = sekarang;
+      keadaan.jumlah += 1;
+      if (keadaan.jumlah >= BATAS_GAGAL_LOGIN) {
+        keadaan.blokirSampai = sekarang + DURASI_BLOKIR_LOGIN_MS;
+        return Math.ceil(DURASI_BLOKIR_LOGIN_MS / 60_000);
+      }
+      return null;
+    },
+    reset() {
+      keadaan.jumlah = 0;
+      keadaan.mulai = 0;
+      keadaan.blokirSampai = 0;
+    }
+  };
+}

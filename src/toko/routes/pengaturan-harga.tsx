@@ -10,6 +10,7 @@ import {
   tetapkanHarga,
   ubahNominalHarga
 } from "../services/katalog";
+import { hppSemua } from "../services/pembelian";
 import { LABEL_TIPE_LAYANAN, TIPE_LAYANAN } from "../lib/domain";
 import { formatRupiah, labelTipeLayanan } from "../lib/format";
 import { Layout, PesanSukses } from "../views/layout";
@@ -32,6 +33,7 @@ export function daftarkanPengaturanHarga(app: Hono<any>, deps: { db: Database })
   app.get("/pengaturan/harga", (c) => {
     const pesan = c.req.query("pesan");
     const daftar = daftarHarga(db);
+    const hpp = hppSemua(db);
     const ukuranAktif = daftarUkuran(db, { aktifSaja: true });
     return c.html(
       <Layout judul="Pengaturan Harga" aktif="pengaturan" namaPemilik={pemilikDari(c).nama}>
@@ -94,7 +96,7 @@ export function daftarkanPengaturanHarga(app: Hono<any>, deps: { db: Database })
                     data-tipe-layanan={h.tipe_layanan}
                     data-nominal={String(h.nominal)}
                     data-aktif={String(h.aktif)}
-                    data-hpp={String(h.hpp_rata ?? 0)}
+                    data-hpp={String(hpp.get(h.ukuran_tabung_id) ?? 0)}
                   >
                     <td>
                       {h.gas_nama} — {h.ukuran_label}
@@ -119,7 +121,7 @@ export function daftarkanPengaturanHarga(app: Hono<any>, deps: { db: Database })
                       </form>
                       <span class="text-xs text-tinta/50">{formatRupiah(h.nominal)}</span>
                     </td>
-                    <td>{formatRupiah(h.hpp_rata ?? 0)}</td>
+                    <td>{formatRupiah(hpp.get(h.ukuran_tabung_id) ?? 0)}</td>
                     <td>{h.aktif ? "Aktif" : "Nonaktif"}</td>
                     <td>
                       <form

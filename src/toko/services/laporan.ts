@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { daftarSaldo, totalNilaiStokIsi, type SaldoStok } from "./stok";
+import { daftarSaldo, type SaldoStok } from "./stok";
 import {
   itemIsiUlangTerbuka,
   piutangPerPelanggan,
@@ -8,7 +8,7 @@ import {
   type ItemIsiUlangTerbuka
 } from "./transaksi";
 import { biayaPerKategoriPeriode, totalBiayaPeriode } from "./biaya";
-import { totalPembelianPeriode } from "./pembelian";
+import { hppSemua, totalPembelianPeriode } from "./pembelian";
 
 export interface Laporan {
   dari: string;
@@ -50,6 +50,12 @@ export function hitungLaporan(db: Database, periode: { dari: string; sampai: str
   const pembelianSupplier = totalPembelianPeriode(db, dari, sampai);
   const piutang = piutangPerPelanggan(db);
   const piutangTotal = piutang.reduce((a, p) => a + p.total, 0);
+  const stok = daftarSaldo(db);
+  const hpp = hppSemua(db);
+  const nilaiStokIsi = stok.reduce(
+    (total, s) => total + s.qty_isi * (hpp.get(s.ukuran_tabung_id) ?? 0),
+    0
+  );
 
   return {
     dari,
@@ -63,13 +69,13 @@ export function hitungLaporan(db: Database, periode: { dari: string; sampai: str
     labaBersih: transaksi.omzet - transaksi.hpp - biayaOperasional,
     arusKasBersih: penerimaan - biayaOperasional - pembelianSupplier,
     piutangTotal,
-    nilaiStokIsi: totalNilaiStokIsi(db),
+    nilaiStokIsi,
     omzetPerTipe: transaksi.omzetPerTipe,
     omzetPerUkuran: transaksi.omzetPerUkuran,
     hppPerUkuran: transaksi.hppPerUkuran,
     biayaPerKategori: biayaPerKategoriPeriode(db, dari, sampai),
     isiUlangDiterima: itemIsiUlangTerbuka(db),
     piutangPerPelanggan: piutang,
-    stok: daftarSaldo(db)
+    stok
   };
 }

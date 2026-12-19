@@ -28,11 +28,14 @@ function amankanBerkas(path: string): void {
 export function openDb(path = DB_PATH): Database {
   if (path !== ":memory:") {
     const dir = dirname(path);
+    const dirBaru = !existsSync(dir);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    try {
-      chmodSync(dir, 0o700);
-    } catch {
-      // abaikan bila filesystem tidak mendukung permission POSIX
+    if (dirBaru) {
+      try {
+        chmodSync(dir, 0o700);
+      } catch {
+        // abaikan bila filesystem tidak mendukung permission POSIX
+      }
     }
     if (!existsSync(path)) {
       const fd = openSync(path, "a", 0o600);

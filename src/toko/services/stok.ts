@@ -173,12 +173,3 @@ export function daftarPergerakan(
     .all(...kondisi.params) as PergerakanStok[];
 }
 
-export function totalNilaiStokIsi(db: Database): number {
-  return (db
-    .query(
-      `SELECT COALESCE(SUM(s.qty_isi * COALESCE(h.avg_cost, 0)), 0) AS nilai
-       FROM stok_balance s
-       LEFT JOIN hpp_pool h ON h.ukuran_tabung_id = s.ukuran_tabung_id`
-    )
-    .get() as { nilai: number }).nilai;
-}

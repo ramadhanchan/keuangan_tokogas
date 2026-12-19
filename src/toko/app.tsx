@@ -32,12 +32,17 @@ function pathKembali(referer: string | undefined, requestUrl: string): string {
   try {
     const tujuan = new URL(referer);
     const permintaan = new URL(requestUrl);
-    if ((tujuan.protocol !== "http:" && tujuan.protocol !== "https:") || tujuan.host !== permintaan.host) {
+    if (
+      (tujuan.protocol !== "http:" && tujuan.protocol !== "https:") ||
+      tujuan.host !== permintaan.host
+    ) {
       return "/";
     }
-    return `${tujuan.pathname}${tujuan.search}`;
+    const path = `${tujuan.pathname}${tujuan.search}`;
+    if (path.startsWith("//") || path.includes("\\")) return "/";
+    return path;
   } catch {
-    return referer.startsWith("/") && !referer.startsWith("//") ? referer : "/";
+    return "/";
   }
 }
 
