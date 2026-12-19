@@ -81,7 +81,11 @@ export function daftarkanStok(app: Hono<any>, deps: { db: Database }) {
               </thead>
               <tbody>
                 {daftar.map((s) => (
-                  <tr>
+                  <tr
+                    data-stok-ukuran-id={String(s.ukuran_tabung_id)}
+                    data-qty-isi={String(s.qty_isi)}
+                    data-qty-kosong={String(s.qty_kosong)}
+                  >
                     <td>{s.gas_nama}</td>
                     <td>
                       {s.ukuran_label} ({s.satuan})
@@ -222,7 +226,14 @@ export function daftarkanStok(app: Hono<any>, deps: { db: Database }) {
                   </thead>
                   <tbody>
                     {pergerakan.map((m) => (
-                      <tr>
+                      <tr
+                        data-movement-id={String(m.id)}
+                        data-ukuran-id={String(m.ukuran_tabung_id)}
+                        data-sumber={m.sumber}
+                        data-delta-isi={String(m.delta_isi)}
+                        data-delta-kosong={String(m.delta_kosong)}
+                        data-tanggal={m.tanggal}
+                      >
                         <td>{formatTanggal(m.tanggal)}</td>
                         <td>
                           {m.gas_nama} — {m.ukuran_label}

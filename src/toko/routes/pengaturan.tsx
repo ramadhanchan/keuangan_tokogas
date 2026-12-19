@@ -77,7 +77,7 @@ export function daftarkanPengaturan(app: Hono<any>, deps: { db: Database }) {
               </thead>
               <tbody>
                 {daftar.map((gas) => (
-                  <tr>
+                  <tr data-gas-id={String(gas.id)} data-nama={gas.nama} data-aktif={String(gas.aktif)}>
                     <td>
                       <form
                         method="post"
@@ -208,7 +208,14 @@ export function daftarkanPengaturan(app: Hono<any>, deps: { db: Database }) {
               </thead>
               <tbody>
                 {daftar.map((ukuran) => (
-                  <tr>
+                  <tr
+                    data-ukuran-id={String(ukuran.id)}
+                    data-gas={ukuran.gas_nama ?? ""}
+                    data-label={ukuran.label}
+                    data-satuan={ukuran.satuan}
+                    data-urutan={String(ukuran.urutan)}
+                    data-aktif={String(ukuran.aktif)}
+                  >
                     <td>{ukuran.gas_nama}</td>
                     <td colSpan={1}>
                       <form

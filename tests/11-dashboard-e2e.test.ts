@@ -2,11 +2,21 @@ import { describe, expect, test } from "bun:test";
 import {
   ambil,
   buatApp,
-  cariIdGas,
+  buatPembelian,
+  buatTransaksi,
   cariIdKategori,
   cariIdMetodeBayar,
   cariIdPelangganUmum,
-  kirimForm
+  detailTransaksiDariHalaman,
+  hppRataHalaman,
+  htmlHalaman,
+  itemTransaksiDariHalaman,
+  kirimForm,
+  saldoDariHalaman,
+  tambahPelanggan,
+  tambahSupplier,
+  tambahUkuran,
+  tetapkanHarga
 } from "./helpers";
 import { bulanBerjalan, tanggalHariIni } from "../src/toko/lib/format";
 
@@ -24,9 +34,19 @@ function stat(html: string, kunci: string): string {
   return m[1].trim();
 }
 
+async function buatPemilik(app: any): Promise<string> {
+  await kirimForm(app, "/setup", {
+    nama: "Pak Budi",
+    username: "pemilik",
+    password: "rahasia123"
+  });
+  const res = await kirimForm(app, "/login", { username: "pemilik", password: "rahasia123" });
+  return res.headers.get("set-cookie")!.split(";")[0];
+}
+
 describe("Alur end-to-end dari setup sampai laporan", () => {
   test("Pemilik menjalankan seluruh alur utama dan angka dashboard identik dengan laporan", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const tanggal = tanggalHariIni();
     const bulan = bulanBerjalan();
 
@@ -45,32 +65,14 @@ describe("Alur end-to-end dari setup sampai laporan", () => {
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
 
     // Master
-    const gasId = cariIdGas(db, "O2");
-    await kirimForm(
-      app,
-      "/pengaturan/ukuran",
-      { gas_id: String(gasId), label: "6 m3", satuan: "m3", urutan: "1" },
-      cookie
-    );
-    const ukuranId = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ? AND label = '6 m3'").get(gasId) as { id: number }).id;
-    for (const [tipe, nominal] of [
-      ["isi_ulang", "25000"],
-      ["tukar_tabung", "30000"],
-      ["jual_tabung", "350000"]
-    ]) {
-      await kirimForm(
-        app,
-        "/pengaturan/harga",
-        { ukuran_tabung_id: String(ukuranId), tipe_layanan: tipe, nominal },
-        cookie
-      );
-    }
-    await kirimForm(app, "/pelanggan", { nama: "Bu Sari", no_hp: "0811" }, cookie);
-    const pelangganId = (db.query("SELECT id FROM pelanggan WHERE nama = 'Bu Sari'").get() as { id: number }).id;
-    await kirimForm(app, "/pengaturan/supplier", { nama: "CV Gas Jaya" }, cookie);
-    const supplierId = (db.query("SELECT id FROM supplier WHERE nama = 'CV Gas Jaya'").get() as { id: number }).id;
-    const metodeId = cariIdMetodeBayar(db, "Tunai");
-    const kategoriId = cariIdKategori(db, "Bensin/Uang Jalan");
+    const ukuranId = await tambahUkuran(app, cookie, "O2", "6 m3");
+    await tetapkanHarga(app, cookie, ukuranId, "isi_ulang", "25000");
+    await tetapkanHarga(app, cookie, ukuranId, "tukar_tabung", "30000");
+    await tetapkanHarga(app, cookie, ukuranId, "jual_tabung", "350000");
+    const pelangganId = await tambahPelanggan(app, cookie, { nama: "Bu Sari", no_hp: "0811" });
+    const supplierId = await tambahSupplier(app, cookie, "CV Gas Jaya");
+    const metodeId = await cariIdMetodeBayar(app, cookie, "Tunai");
+    const kategoriId = await cariIdKategori(app, cookie, "Bensin/Uang Jalan");
 
     // Stok: tambah Stok Kosong lalu Pembelian Supplier
     const penyesuaian = await kirimForm(
@@ -86,58 +88,45 @@ describe("Alur end-to-end dari setup sampai laporan", () => {
       cookie
     );
     expect(penyesuaian.status).toBe(303);
-    const pembelian = await kirimForm(
-      app,
-      "/pembelian",
-      {
-        tanggal,
-        supplier_id: String(supplierId),
-        metode_bayar_id: String(metodeId),
-        item_ukuran_tabung_id: String(ukuranId),
-        item_mutasi: "isi_masuk",
-        item_qty: "10",
-        item_harga_beli: "15000"
-      },
-      cookie
-    );
-    expect(pembelian.status).toBe(303);
+    await buatPembelian(app, cookie, {
+      tanggal,
+      supplier_id: String(supplierId),
+      metode_bayar_id: String(metodeId),
+      item_ukuran_tabung_id: String(ukuranId),
+      item_mutasi: "isi_masuk",
+      item_qty: "10",
+      item_harga_beli: "15000"
+    });
 
     // Transaksi multi-item campuran dengan pembayaran sebagian
-    const transaksi = await kirimForm(
-      app,
-      "/transaksi",
-      {
-        pelanggan_id: String(pelangganId),
-        tanggal,
-        item_ukuran_tabung_id: [String(ukuranId), String(ukuranId), String(ukuranId)],
-        item_tipe_layanan: ["isi_ulang", "tukar_tabung", "jual_tabung"],
-        item_qty: ["1", "1", "1"],
-        bayar_tanggal: tanggal,
-        bayar_metode_bayar_id: String(metodeId),
-        bayar_nominal: "100000"
-      },
-      cookie
-    );
-    expect(transaksi.status).toBe(303);
-    const trx = db.query("SELECT * FROM transaksi").get() as any;
-    expect(trx.total).toBe(405000);
+    const trxId = await buatTransaksi(app, cookie, {
+      pelanggan_id: String(pelangganId),
+      tanggal,
+      item_ukuran_tabung_id: [String(ukuranId), String(ukuranId), String(ukuranId)],
+      item_tipe_layanan: ["isi_ulang", "tukar_tabung", "jual_tabung"],
+      item_qty: ["1", "1", "1"],
+      bayar_tanggal: tanggal,
+      bayar_metode_bayar_id: String(metodeId),
+      bayar_nominal: "100000"
+    });
+    let htmlTrx = await htmlHalaman(app, `/transaksi/${trxId}`, cookie);
+    expect(detailTransaksiDariHalaman(htmlTrx).total).toBe(405000);
 
     // Tambah pembayaran
     const bayar = await kirimForm(
       app,
-      `/transaksi/${trx.id}/pembayaran`,
+      `/transaksi/${trxId}/pembayaran`,
       { tanggal, metode_bayar_id: String(metodeId), nominal: "50000" },
       cookie
     );
     expect(bayar.status).toBe(303);
 
     // Selesaikan Isi Ulang
-    const itemIsiUlang = db
-      .query("SELECT id FROM transaksi_item WHERE transaksi_id = ? AND tipe_layanan = 'isi_ulang'")
-      .get(trx.id) as { id: number };
+    htmlTrx = await htmlHalaman(app, `/transaksi/${trxId}`, cookie);
+    const itemIsiUlang = itemTransaksiDariHalaman(htmlTrx).find((i) => i.tipe === "isi_ulang")!;
     const selesai = await kirimForm(
       app,
-      `/transaksi/${trx.id}/item/${itemIsiUlang.id}/selesaikan`,
+      `/transaksi/${trxId}/item/${itemIsiUlang.id}/selesaikan`,
       {},
       cookie
     );
@@ -153,9 +142,11 @@ describe("Alur end-to-end dari setup sampai laporan", () => {
     expect(biaya.status).toBe(303);
 
     // Laporan harian
-    const laporanHarian = await (
-      await ambil(app, `/laporan?jenis=harian&tanggal=${tanggal}`, cookie)
-    ).text();
+    const laporanHarian = await htmlHalaman(
+      app,
+      `/laporan?jenis=harian&tanggal=${tanggal}`,
+      cookie
+    );
     expect(metrik(laporanHarian, "omzet")).toBe("Rp 405.000");
     expect(metrik(laporanHarian, "penerimaan")).toBe("Rp 150.000");
     expect(metrik(laporanHarian, "hpp")).toBe("Rp 45.000");
@@ -169,12 +160,14 @@ describe("Alur end-to-end dari setup sampai laporan", () => {
     expect(laporanHarian).toContain("Semua item Isi Ulang sudah selesai.");
 
     // Laporan bulanan
-    const laporanBulanan = await (
-      await ambil(app, `/laporan?jenis=bulanan&bulan=${bulan}`, cookie)
-    ).text();
+    const laporanBulanan = await htmlHalaman(
+      app,
+      `/laporan?jenis=bulanan&bulan=${bulan}`,
+      cookie
+    );
 
     // Dashboard identik dengan laporan periode terkait
-    const dashboard = await (await ambil(app, "/", cookie)).text();
+    const dashboard = await htmlHalaman(app, "/", cookie);
     const pasanganHarian: [string, string][] = [
       ["hari_ini_omzet", "omzet"],
       ["hari_ini_penerimaan", "penerimaan"],
@@ -205,86 +198,49 @@ describe("Alur end-to-end dari setup sampai laporan", () => {
   });
 
   test("Dashboard menghitung item Isi Ulang yang masih diterima", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilik(app);
     const tanggal = tanggalHariIni();
-    const gasId = cariIdGas(db, "O2");
-    await kirimForm(
-      app,
-      "/pengaturan/ukuran",
-      { gas_id: String(gasId), label: "6 m3", satuan: "m3", urutan: "1" },
-      cookie
-    );
-    const ukuranId = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ?").get(gasId) as { id: number }).id;
-    await kirimForm(
-      app,
-      "/pengaturan/harga",
-      { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "25000" },
-      cookie
-    );
-    await kirimForm(app, "/pelanggan", { nama: "Bu Sari" }, cookie);
-    const pelangganId = (db.query("SELECT id FROM pelanggan WHERE nama = 'Bu Sari'").get() as { id: number }).id;
-    await kirimForm(
-      app,
-      "/transaksi",
-      {
-        pelanggan_id: String(pelangganId),
-        tanggal,
-        item_ukuran_tabung_id: String(ukuranId),
-        item_tipe_layanan: "isi_ulang",
-        item_qty: "1"
-      },
-      cookie
-    );
-    const dashboard = await (await ambil(app, "/", cookie)).text();
+    const ukuranId = await tambahUkuran(app, cookie, "O2", "6 m3");
+    await tetapkanHarga(app, cookie, ukuranId, "isi_ulang", "25000");
+    const pelangganId = await tambahPelanggan(app, cookie, { nama: "Bu Sari" });
+    await buatTransaksi(app, cookie, {
+      pelanggan_id: String(pelangganId),
+      tanggal,
+      item_ukuran_tabung_id: String(ukuranId),
+      item_tipe_layanan: "isi_ulang",
+      item_qty: "1"
+    });
+    const dashboard = await htmlHalaman(app, "/", cookie);
     expect(stat(dashboard, "isi_ulang_belum_selesai")).toBe("1 item");
     expect(stat(dashboard, "piutang")).toBe("Rp 25.000");
   });
 
   test("skenario tepi: transaksi Pelanggan Umum berpiutang ditolak, penyesuaian negatif ditolak, Kosong masuk tidak mengubah HPP", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilik(app);
     const tanggal = tanggalHariIni();
-    const gasId = cariIdGas(db, "O2");
-    await kirimForm(
-      app,
-      "/pengaturan/ukuran",
-      { gas_id: String(gasId), label: "6 m3", satuan: "m3", urutan: "1" },
-      cookie
-    );
-    const ukuranId = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ?").get(gasId) as { id: number }).id;
-    await kirimForm(
-      app,
-      "/pengaturan/harga",
-      { ukuran_tabung_id: String(ukuranId), tipe_layanan: "jual_tabung", nominal: "350000" },
-      cookie
-    );
-    await kirimForm(app, "/pengaturan/supplier", { nama: "CV Gas Jaya" }, cookie);
-    const supplierId = (db.query("SELECT id FROM supplier WHERE nama = 'CV Gas Jaya'").get() as { id: number }).id;
-    const metodeId = cariIdMetodeBayar(db, "Tunai");
-    const umumId = cariIdPelangganUmum(db);
+    const ukuranId = await tambahUkuran(app, cookie, "O2", "6 m3");
+    await tetapkanHarga(app, cookie, ukuranId, "jual_tabung", "350000");
+    const supplierId = await tambahSupplier(app, cookie, "CV Gas Jaya");
+    const metodeId = await cariIdMetodeBayar(app, cookie, "Tunai");
+    const umumId = await cariIdPelangganUmum(app, cookie);
 
     const beli = (mutasi: string, qty: string, harga: string) =>
-      kirimForm(
-        app,
-        "/pembelian",
-        {
-          tanggal,
-          supplier_id: String(supplierId),
-          metode_bayar_id: String(metodeId),
-          item_ukuran_tabung_id: String(ukuranId),
-          item_mutasi: mutasi,
-          item_qty: qty,
-          item_harga_beli: harga
-        },
-        cookie
-      );
+      buatPembelian(app, cookie, {
+        tanggal,
+        supplier_id: String(supplierId),
+        metode_bayar_id: String(metodeId),
+        item_ukuran_tabung_id: String(ukuranId),
+        item_mutasi: mutasi,
+        item_qty: qty,
+        item_harga_beli: harga
+      });
     await beli("isi_masuk", "5", "10000");
     await beli("kosong_masuk", "4", "5000");
-    const pool = db.query("SELECT * FROM hpp_pool WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(pool.avg_cost).toBe(10000);
-    expect(pool.total_qty).toBe(5);
-    expect(pool.total_nilai).toBe(50000);
+    expect(await hppRataHalaman(app, cookie, ukuranId)).toBe(10000);
+    const htmlStok = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlStok, ukuranId)).toEqual({ isi: 5, kosong: 4 });
 
     const umumPiutang = await kirimForm(
       app,
@@ -314,18 +270,7 @@ describe("Alur end-to-end dari setup sampai laporan", () => {
       cookie
     );
     expect(negatif.status).toBe(409);
-    const saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldo.qty_isi).toBe(5);
-    expect(saldo.qty_kosong).toBe(4);
+    const htmlSetelah = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlSetelah, ukuranId)).toEqual({ isi: 5, kosong: 4 });
   });
 });
-
-async function buatPemilik(app: any): Promise<string> {
-  await kirimForm(app, "/setup", {
-    nama: "Pak Budi",
-    username: "pemilik",
-    password: "rahasia123"
-  });
-  const res = await kirimForm(app, "/login", { username: "pemilik", password: "rahasia123" });
-  return res.headers.get("set-cookie")!.split(";")[0];
-}

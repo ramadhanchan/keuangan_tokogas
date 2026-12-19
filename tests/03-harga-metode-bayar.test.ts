@@ -1,58 +1,54 @@
 import { describe, expect, test } from "bun:test";
-import { seed } from "../src/toko/seed";
-import { ambil, buatApp, buatPemilikDanLogin, cariIdGas, cariIdMetodeBayar, kirimForm } from "./helpers";
+import {
+  buatApp,
+  buatPemilikDanLogin,
+  cariIdHarga,
+  cariIdMetodeBayar,
+  cariIdUkuran,
+  htmlHalaman,
+  kirimForm,
+  nilaiAtribut,
+  tagsDenganAtribut,
+  tambahUkuran,
+  tetapkanHarga
+} from "./helpers";
 
-async function buatUkuran(
-  app: any,
-  cookie: string,
-  db: any,
-  namaGas: string,
-  label = "6 m3",
-  satuan = "m3"
-): Promise<number> {
-  const gasId = cariIdGas(db, namaGas);
-  await kirimForm(
-    app,
-    "/pengaturan/ukuran",
-    { gas_id: String(gasId), label, satuan, urutan: "1" },
-    cookie
+function barisHargaUntuk(html: string, ukuranId: number): string[] {
+  return tagsDenganAtribut(html, "data-harga-id").filter(
+    (tag) => nilaiAtribut(tag, "data-ukuran-id") === String(ukuranId)
   );
-  return (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ? AND label = ?").get(gasId, label) as { id: number }).id;
 }
 
 describe("Harga layanan dan Metode Bayar", () => {
-  test("Metode Bayar seed Tunai, Transfer, QRIS idempoten", () => {
-    const { app, db } = buatApp();
-    seed(db);
-    const daftar = db.query("SELECT nama FROM metode_bayar ORDER BY id").all() as { nama: string }[];
-    expect(daftar.map((m) => m.nama)).toEqual(["Tunai", "Transfer", "QRIS"]);
+  test("Metode Bayar seed Tunai, Transfer, QRIS idempoten", async () => {
+    const { app } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+    const html = await htmlHalaman(app, "/pengaturan/metode-bayar", cookie);
+    expect(tagsDenganAtribut(html, "data-metode-bayar-id").length).toBe(3);
+    expect(html).toContain('data-nama="Tunai"');
+    expect(html).toContain('data-nama="Transfer"');
+    expect(html).toContain('data-nama="QRIS"');
   });
 
   test("Pemilik dapat menetapkan dan mengubah Harga untuk tiga tipe layanan", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const ukuranId = await buatUkuran(app, cookie, db, "O2");
+    const ukuranId = await tambahUkuran(app, cookie, "O2", "6 m3");
 
-    for (const [tipe, nominal] of [
-      ["isi_ulang", "25000"],
-      ["tukar_tabung", "30000"],
-      ["jual_tabung", "350000"]
-    ] as const) {
-      const res = await kirimForm(
-        app,
-        "/pengaturan/harga",
-        { ukuran_tabung_id: String(ukuranId), tipe_layanan: tipe, nominal },
-        cookie
-      );
-      expect(res.status).toBe(303);
-    }
+    await tetapkanHarga(app, cookie, ukuranId, "isi_ulang", "25000");
+    await tetapkanHarga(app, cookie, ukuranId, "tukar_tabung", "30000");
+    await tetapkanHarga(app, cookie, ukuranId, "jual_tabung", "350000");
 
-    const harga = db.query("SELECT * FROM harga WHERE ukuran_tabung_id = ?").all(ukuranId) as any[];
-    expect(harga.length).toBe(3);
-    expect(harga.find((h) => h.tipe_layanan === "isi_ulang").nominal).toBe(25000);
-    expect(harga.find((h) => h.tipe_layanan === "jual_tabung").nominal).toBe(350000);
+    const html = await htmlHalaman(app, "/pengaturan/harga", cookie);
+    const baris = barisHargaUntuk(html, ukuranId);
+    expect(baris.length).toBe(3);
+    const cari = (tipe: string) =>
+      baris.find((tag) => nilaiAtribut(tag, "data-tipe-layanan") === tipe);
+    expect(nilaiAtribut(cari("isi_ulang")!, "data-nominal")).toBe("25000");
+    expect(nilaiAtribut(cari("tukar_tabung")!, "data-nominal")).toBe("30000");
+    expect(nilaiAtribut(cari("jual_tabung")!, "data-nominal")).toBe("350000");
 
-    const idIsiUlang = harga.find((h) => h.tipe_layanan === "isi_ulang").id;
+    const idIsiUlang = await cariIdHarga(app, cookie, ukuranId, "isi_ulang");
     const ubah = await kirimForm(
       app,
       `/pengaturan/harga/${idIsiUlang}`,
@@ -60,16 +56,17 @@ describe("Harga layanan dan Metode Bayar", () => {
       cookie
     );
     expect(ubah.status).toBe(303);
-    expect(
-      (db.query("SELECT nominal FROM harga WHERE id = ?").get(idIsiUlang) as { nominal: number })
-        .nominal
-    ).toBe(27000);
+    const htmlSetelah = await htmlHalaman(app, "/pengaturan/harga", cookie);
+    const barisIsiUlang = barisHargaUntuk(htmlSetelah, ukuranId).find(
+      (tag) => nilaiAtribut(tag, "data-tipe-layanan") === "isi_ulang"
+    );
+    expect(nilaiAtribut(barisIsiUlang!, "data-nominal")).toBe("27000");
   });
 
   test("nominal Harga negatif, nol diterima, dan bukan angka ditolak dengan pesan Bahasa Indonesia", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const ukuranId = await buatUkuran(app, cookie, db, "CO2");
+    const ukuranId = await tambahUkuran(app, cookie, "CO2", "10 kg", "kg");
 
     const negatif = await kirimForm(
       app,
@@ -97,6 +94,9 @@ describe("Harga layanan dan Metode Bayar", () => {
     );
     expect(desimal.status).toBe(422);
 
+    const htmlKosong = await htmlHalaman(app, "/pengaturan/harga", cookie);
+    expect(barisHargaUntuk(htmlKosong, ukuranId).length).toBe(0);
+
     const nol = await kirimForm(
       app,
       "/pengaturan/harga",
@@ -104,38 +104,34 @@ describe("Harga layanan dan Metode Bayar", () => {
       cookie
     );
     expect(nol.status).toBe(303);
-    expect(
-      (db.query("SELECT nominal FROM harga WHERE ukuran_tabung_id = ?").get(ukuranId) as { nominal: number }).nominal
-    ).toBe(0);
+    const html = await htmlHalaman(app, "/pengaturan/harga", cookie);
+    const baris = barisHargaUntuk(html, ukuranId)[0];
+    expect(nilaiAtribut(baris!, "data-nominal")).toBe("0");
   });
 
   test("Harga nonaktif tetap tersimpan tetapi ditandai nonaktif", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const ukuranId = await buatUkuran(app, cookie, db, "O2");
-    await kirimForm(
-      app,
-      "/pengaturan/harga",
-      { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "25000" },
-      cookie
-    );
-    const harga = db.query("SELECT id FROM harga WHERE ukuran_tabung_id = ?").get(ukuranId) as { id: number };
-    const res = await kirimForm(app, `/pengaturan/harga/${harga.id}/nonaktifkan`, {}, cookie);
+    const ukuranId = await tambahUkuran(app, cookie, "O2", "6 m3");
+    await tetapkanHarga(app, cookie, ukuranId, "isi_ulang", "25000");
+    const hargaId = await cariIdHarga(app, cookie, ukuranId, "isi_ulang");
+    const res = await kirimForm(app, `/pengaturan/harga/${hargaId}/nonaktifkan`, {}, cookie);
     expect(res.status).toBe(303);
-    expect((db.query("SELECT aktif FROM harga WHERE id = ?").get(harga.id) as { aktif: number }).aktif).toBe(0);
 
-    const html = await (await ambil(app, "/pengaturan/harga", cookie)).text();
+    const html = await htmlHalaman(app, "/pengaturan/harga", cookie);
+    const baris = barisHargaUntuk(html, ukuranId)[0];
+    expect(nilaiAtribut(baris!, "data-aktif")).toBe("0");
     expect(html).toContain("Nonaktif");
   });
 
   test("Pemilik dapat menambah, mengubah, menonaktifkan, dan menghapus Metode Bayar", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
 
     const tambah = await kirimForm(app, "/pengaturan/metode-bayar", { nama: "Kartu Debit" }, cookie);
     expect(tambah.status).toBe(303);
-    let html = await (await ambil(app, "/pengaturan/metode-bayar", cookie)).text();
-    expect(html).toContain("Kartu Debit");
+    let html = await htmlHalaman(app, "/pengaturan/metode-bayar", cookie);
+    expect(html).toContain('data-nama="Kartu Debit"');
 
     const dup = await kirimForm(app, "/pengaturan/metode-bayar", { nama: "tunai" }, cookie);
     expect(dup.status).toBe(422);
@@ -145,18 +141,30 @@ describe("Harga layanan dan Metode Bayar", () => {
     expect(kosong.status).toBe(422);
     expect(await kosong.text()).toContain("wajib diisi");
 
-    const row = db.query("SELECT id FROM metode_bayar WHERE nama = 'Kartu Debit'").get() as { id: number };
-    const ubah = await kirimForm(app, `/pengaturan/metode-bayar/${row.id}`, { nama: "Debit" }, cookie);
+    const idDebit = await cariIdMetodeBayar(app, cookie, "Kartu Debit");
+    const ubah = await kirimForm(app, `/pengaturan/metode-bayar/${idDebit}`, { nama: "Debit" }, cookie);
     expect(ubah.status).toBe(303);
-    expect((db.query("SELECT nama FROM metode_bayar WHERE id = ?").get(row.id) as { nama: string }).nama).toBe("Debit");
+    html = await htmlHalaman(app, "/pengaturan/metode-bayar", cookie);
+    expect(html).toContain('data-nama="Debit"');
+    expect(html).not.toContain('data-nama="Kartu Debit"');
 
-    const nonaktif = await kirimForm(app, `/pengaturan/metode-bayar/${row.id}/nonaktifkan`, {}, cookie);
+    const nonaktif = await kirimForm(
+      app,
+      `/pengaturan/metode-bayar/${idDebit}/nonaktifkan`,
+      {},
+      cookie
+    );
     expect(nonaktif.status).toBe(303);
-    expect((db.query("SELECT aktif FROM metode_bayar WHERE id = ?").get(row.id) as { aktif: number }).aktif).toBe(0);
+    html = await htmlHalaman(app, "/pengaturan/metode-bayar", cookie);
+    const baris = tagsDenganAtribut(html, "data-metode-bayar-id").find(
+      (tag) => nilaiAtribut(tag, "data-metode-bayar-id") === String(idDebit)
+    );
+    expect(nilaiAtribut(baris!, "data-aktif")).toBe("0");
 
-    const hapus = await kirimForm(app, `/pengaturan/metode-bayar/${row.id}/hapus`, {}, cookie);
+    const hapus = await kirimForm(app, `/pengaturan/metode-bayar/${idDebit}/hapus`, {}, cookie);
     expect(hapus.status).toBe(303);
-    expect(db.query("SELECT id FROM metode_bayar WHERE id = ?").get(row.id)).toBeNull();
-    expect(cariIdMetodeBayar(db, "Tunai")).toBeGreaterThan(0);
+    html = await htmlHalaman(app, "/pengaturan/metode-bayar", cookie);
+    expect(html).not.toContain(`data-metode-bayar-id="${idDebit}"`);
+    expect(html).toContain('data-nama="Tunai"');
   });
 });

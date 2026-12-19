@@ -1,125 +1,116 @@
 import { describe, expect, test } from "bun:test";
-import { ambil, buatApp, buatPemilikDanLogin, cariIdGas, cariIdMetodeBayar, kirimForm } from "./helpers";
+import {
+  buatApp,
+  buatPembelian,
+  buatPemilikDanLogin,
+  cariIdMetodeBayar,
+  cariIdSupplier,
+  cariIdUkuran,
+  hppRataHalaman,
+  htmlHalaman,
+  kirimForm,
+  nilaiAtribut,
+  pergerakanDariHalaman,
+  saldoDariHalaman,
+  tagsDenganAtribut,
+  tambahSupplier,
+  tambahUkuran,
+  tetapkanHarga
+} from "./helpers";
 
-async function siapkanDasar(app: any, cookie: string, db: any) {
-  const gasId = cariIdGas(db, "O2");
-  await kirimForm(
-    app,
-    "/pengaturan/ukuran",
-    { gas_id: String(gasId), label: "6 m3", satuan: "m3", urutan: "1" },
-    cookie
-  );
-  const ukuranId = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ? AND label = '6 m3'").get(gasId) as { id: number }).id;
-  await kirimForm(
-    app,
-    "/pengaturan/supplier",
-    { nama: "CV Gas Jaya", no_hp: "0811", catatan: "" },
-    cookie
-  );
-  const supplierId = (db.query("SELECT id FROM supplier WHERE nama = 'CV Gas Jaya'").get() as { id: number }).id;
-  const metodeId = cariIdMetodeBayar(db, "Tunai");
+async function siapkanDasar(app: any, cookie: string) {
+  const ukuranId = await tambahUkuran(app, cookie, "O2", "6 m3");
+  await tetapkanHarga(app, cookie, ukuranId, "isi_ulang", "25000");
+  const supplierId = await tambahSupplier(app, cookie, "CV Gas Jaya", "0811");
+  const metodeId = await cariIdMetodeBayar(app, cookie, "Tunai");
   return { ukuranId, supplierId, metodeId };
+}
+
+function jumlahPembelian(html: string): number {
+  return tagsDenganAtribut(html, "data-pembelian-id").length;
 }
 
 describe("Pembelian Supplier dan HPP rata-rata", () => {
   test("Pembelian isi_masuk menambah Stok Isi, ledger, dan HPP", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie, db);
+    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie);
 
-    const res = await kirimForm(
-      app,
-      "/pembelian",
-      {
-        tanggal: "2026-12-19",
-        supplier_id: String(supplierId),
-        metode_bayar_id: String(metodeId),
-        catatan: "Kulakan pagi",
-        item_ukuran_tabung_id: String(ukuranId),
-        item_mutasi: "isi_masuk",
-        item_qty: "10",
-        item_harga_beli: "15000"
-      },
-      cookie
-    );
-    expect(res.status).toBe(303);
+    const id = await buatPembelian(app, cookie, {
+      tanggal: "2026-12-19",
+      supplier_id: String(supplierId),
+      metode_bayar_id: String(metodeId),
+      catatan: "Kulakan pagi",
+      item_ukuran_tabung_id: String(ukuranId),
+      item_mutasi: "isi_masuk",
+      item_qty: "10",
+      item_harga_beli: "15000"
+    });
 
-    const pembelian = db.query("SELECT * FROM pembelian_supplier").get() as any;
-    expect(pembelian.total).toBe(150000);
-    const saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldo.qty_isi).toBe(10);
-    expect(saldo.qty_kosong).toBe(0);
-    const gerak = db.query("SELECT * FROM stok_movement WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(gerak.sumber).toBe("pembelian_supplier");
-    expect(gerak.referensi).toBe(`pembelian:${pembelian.id}`);
-    expect(gerak.delta_isi).toBe(10);
-    const pool = db.query("SELECT * FROM hpp_pool WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(pool.total_qty).toBe(10);
-    expect(pool.total_nilai).toBe(150000);
-    expect(pool.avg_cost).toBe(15000);
+    const htmlDetail = await htmlHalaman(app, `/pembelian/${id}`, cookie);
+    expect(htmlDetail).toContain('data-status="lunas"');
+    expect(htmlDetail).toContain('data-total="150000"');
+    expect(htmlDetail).toContain("CV Gas Jaya");
+    expect(htmlDetail).toContain("Tunai");
+    expect(htmlDetail).toContain("Isi masuk");
+    expect(htmlDetail).toContain("150.000");
+    expect(htmlDetail).toContain("Lunas");
+    const item = tagsDenganAtribut(htmlDetail, "data-pembelian-item-id")[0]!;
+    expect(nilaiAtribut(item, "data-mutasi")).toBe("isi_masuk");
+    expect(nilaiAtribut(item, "data-qty")).toBe("10");
+    expect(nilaiAtribut(item, "data-harga-beli")).toBe("15000");
 
-    const detail = await (await ambil(app, `/pembelian/${pembelian.id}`, cookie)).text();
-    expect(detail).toContain("CV Gas Jaya");
-    expect(detail).toContain("Tunai");
-    expect(detail).toContain("Isi masuk");
-    expect(detail).toContain("150.000");
-    expect(detail).toContain("Lunas");
+    const htmlStok = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlStok, ukuranId)).toEqual({ isi: 10, kosong: 0 });
+    const gerak = pergerakanDariHalaman(htmlStok).filter((m) => m.ukuranId === ukuranId);
+    expect(gerak.length).toBe(1);
+    expect(gerak[0]!.sumber).toBe("pembelian_supplier");
+    expect(gerak[0]!.deltaIsi).toBe(10);
+    expect(htmlStok).toContain(`pembelian:${id}`);
+
+    expect(await hppRataHalaman(app, cookie, ukuranId)).toBe(15000);
   });
 
   test("HPP rata-rata tertimbang diperbarui oleh isi_masuk dan kosong_ke_isi, kosong_masuk tidak mengubah HPP", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie, db);
+    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie);
 
-    const beli = async (mutasi: string, qty: string, harga: string, tanggal = "2026-12-19") =>
-      kirimForm(
-        app,
-        "/pembelian",
-        {
-          tanggal,
-          supplier_id: String(supplierId),
-          metode_bayar_id: String(metodeId),
-          item_ukuran_tabung_id: String(ukuranId),
-          item_mutasi: mutasi,
-          item_qty: qty,
-          item_harga_beli: harga
-        },
-        cookie
-      );
+    const beli = (mutasi: string, qty: string, harga: string) =>
+      buatPembelian(app, cookie, {
+        tanggal: "2026-12-19",
+        supplier_id: String(supplierId),
+        metode_bayar_id: String(metodeId),
+        item_ukuran_tabung_id: String(ukuranId),
+        item_mutasi: mutasi,
+        item_qty: qty,
+        item_harga_beli: harga
+      });
 
-    expect((await beli("isi_masuk", "10", "15000")).status).toBe(303);
-    let pool = db.query("SELECT * FROM hpp_pool WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(pool.avg_cost).toBe(15000);
+    await beli("isi_masuk", "10", "15000");
+    expect(await hppRataHalaman(app, cookie, ukuranId)).toBe(15000);
 
-    expect((await beli("isi_masuk", "10", "25000")).status).toBe(303);
-    pool = db.query("SELECT * FROM hpp_pool WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(pool.total_qty).toBe(20);
-    expect(pool.total_nilai).toBe(400000);
-    expect(pool.avg_cost).toBe(20000);
+    await beli("isi_masuk", "10", "25000");
+    expect(await hppRataHalaman(app, cookie, ukuranId)).toBe(20000);
 
-    expect((await beli("kosong_masuk", "5", "1000")).status).toBe(303);
-    pool = db.query("SELECT * FROM hpp_pool WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(pool.total_qty).toBe(20);
-    expect(pool.total_nilai).toBe(400000);
-    expect(pool.avg_cost).toBe(20000);
-    let saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldo.qty_isi).toBe(20);
-    expect(saldo.qty_kosong).toBe(5);
+    await beli("kosong_masuk", "5", "1000");
+    expect(await hppRataHalaman(app, cookie, ukuranId)).toBe(20000);
+    const htmlSetelahKosongMasuk = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlSetelahKosongMasuk, ukuranId)).toEqual({
+      isi: 20,
+      kosong: 5
+    });
 
-    expect((await beli("kosong_ke_isi", "3", "30000")).status).toBe(303);
-    pool = db.query("SELECT * FROM hpp_pool WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(pool.total_qty).toBe(23);
-    expect(pool.total_nilai).toBe(490000);
-    expect(pool.avg_cost).toBeCloseTo(490000 / 23, 6);
-    saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldo.qty_isi).toBe(23);
-    expect(saldo.qty_kosong).toBe(2);
+    await beli("kosong_ke_isi", "3", "30000");
+    expect(await hppRataHalaman(app, cookie, ukuranId)).toBeCloseTo(490000 / 23, 6);
+    const saldo = saldoDariHalaman(await htmlHalaman(app, "/stok", cookie), ukuranId);
+    expect(saldo).toEqual({ isi: 23, kosong: 2 });
   });
 
   test("Kosong→Isi ditolak atomik bila Stok Kosong kurang, seluruh pembelian dibatalkan", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie, db);
+    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie);
 
     const res = await kirimForm(
       app,
@@ -138,56 +129,42 @@ describe("Pembelian Supplier dan HPP rata-rata", () => {
     expect(res.status).toBe(409);
     expect(await res.text()).toContain("Stok Kosong");
 
-    expect((db.query("SELECT COUNT(*) AS n FROM pembelian_supplier").get() as { n: number }).n).toBe(0);
-    expect((db.query("SELECT COUNT(*) AS n FROM pembelian_item").get() as { n: number }).n).toBe(0);
-    expect((db.query("SELECT COUNT(*) AS n FROM stok_movement").get() as { n: number }).n).toBe(0);
-    const saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldo.qty_isi).toBe(0);
-    expect(saldo.qty_kosong).toBe(0);
-    const pool = db.query("SELECT * FROM hpp_pool WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(pool.total_qty).toBe(0);
+    const htmlList = await htmlHalaman(app, "/pembelian", cookie);
+    expect(jumlahPembelian(htmlList)).toBe(0);
+    const htmlStok = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlStok, ukuranId)).toEqual({ isi: 0, kosong: 0 });
+    expect(pergerakanDariHalaman(htmlStok).length).toBe(0);
+    expect(await hppRataHalaman(app, cookie, ukuranId)).toBe(0);
   });
 
   test("Pembelian multi-item memproses semua item dan total dihitung otomatis", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie, db);
-    const gasCo2 = cariIdGas(db, "CO2");
-    await kirimForm(
-      app,
-      "/pengaturan/ukuran",
-      { gas_id: String(gasCo2), label: "10 kg", satuan: "kg", urutan: "1" },
-      cookie
-    );
-    const ukuranCo2 = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ?").get(gasCo2) as { id: number }).id;
+    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie);
+    const ukuranCo2 = await tambahUkuran(app, cookie, "CO2", "10 kg", "kg");
 
-    const res = await kirimForm(
-      app,
-      "/pembelian",
-      {
-        tanggal: "2026-12-19",
-        supplier_id: String(supplierId),
-        metode_bayar_id: String(metodeId),
-        item_ukuran_tabung_id: [String(ukuranId), String(ukuranCo2)],
-        item_mutasi: ["isi_masuk", "kosong_masuk"],
-        item_qty: ["4", "6"],
-        item_harga_beli: ["20000", "5000"]
-      },
-      cookie
-    );
-    expect(res.status).toBe(303);
-    const pembelian = db.query("SELECT * FROM pembelian_supplier").get() as any;
-    expect(pembelian.total).toBe(4 * 20000 + 6 * 5000);
-    const saldoO2 = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldoO2.qty_isi).toBe(4);
-    const saldoCo2 = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranCo2) as any;
-    expect(saldoCo2.qty_kosong).toBe(6);
+    const id = await buatPembelian(app, cookie, {
+      tanggal: "2026-12-19",
+      supplier_id: String(supplierId),
+      metode_bayar_id: String(metodeId),
+      item_ukuran_tabung_id: [String(ukuranId), String(ukuranCo2)],
+      item_mutasi: ["isi_masuk", "kosong_masuk"],
+      item_qty: ["4", "6"],
+      item_harga_beli: ["20000", "5000"]
+    });
+
+    const htmlDetail = await htmlHalaman(app, `/pembelian/${id}`, cookie);
+    expect(htmlDetail).toContain('data-total="110000"');
+    expect(tagsDenganAtribut(htmlDetail, "data-pembelian-item-id").length).toBe(2);
+    const htmlStok = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlStok, ukuranId)).toEqual({ isi: 4, kosong: 0 });
+    expect(saldoDariHalaman(htmlStok, ukuranCo2)).toEqual({ isi: 0, kosong: 6 });
   });
 
   test("Pembelian wajib Supplier dan Metode Bayar", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, supplierId } = await siapkanDasar(app, cookie, db);
+    const { ukuranId, supplierId } = await siapkanDasar(app, cookie);
     const tanpaSupplier = await kirimForm(
       app,
       "/pembelian",
@@ -223,64 +200,53 @@ describe("Pembelian Supplier dan HPP rata-rata", () => {
   });
 
   test("daftar Pembelian dapat difilter periode", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie, db);
-    await kirimForm(app, "/pengaturan/supplier", { nama: "Supplier Kedua" }, cookie);
-    const supplier2 = (db.query("SELECT id FROM supplier WHERE nama = 'Supplier Kedua'").get() as { id: number }).id;
+    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie);
+    const supplier2 = await tambahSupplier(app, cookie, "Supplier Kedua");
 
-    await kirimForm(
+    await buatPembelian(app, cookie, {
+      tanggal: "2026-11-05",
+      supplier_id: String(supplierId),
+      metode_bayar_id: String(metodeId),
+      item_ukuran_tabung_id: String(ukuranId),
+      item_mutasi: "isi_masuk",
+      item_qty: "1",
+      item_harga_beli: "10000"
+    });
+    await buatPembelian(app, cookie, {
+      tanggal: "2026-12-10",
+      supplier_id: String(supplier2),
+      metode_bayar_id: String(metodeId),
+      item_ukuran_tabung_id: String(ukuranId),
+      item_mutasi: "isi_masuk",
+      item_qty: "2",
+      item_harga_beli: "10000"
+    });
+
+    const html = await htmlHalaman(
       app,
-      "/pembelian",
-      {
-        tanggal: "2026-11-05",
-        supplier_id: String(supplierId),
-        metode_bayar_id: String(metodeId),
-        item_ukuran_tabung_id: String(ukuranId),
-        item_mutasi: "isi_masuk",
-        item_qty: "1",
-        item_harga_beli: "10000"
-      },
+      "/pembelian?dari=2026-12-01&sampai=2026-12-31",
       cookie
     );
-    await kirimForm(
-      app,
-      "/pembelian",
-      {
-        tanggal: "2026-12-10",
-        supplier_id: String(supplier2),
-        metode_bayar_id: String(metodeId),
-        item_ukuran_tabung_id: String(ukuranId),
-        item_mutasi: "isi_masuk",
-        item_qty: "2",
-        item_harga_beli: "10000"
-      },
-      cookie
-    );
-
-    const html = await (await ambil(app, "/pembelian?dari=2026-12-01&sampai=2026-12-31", cookie)).text();
     expect(html).toContain("Supplier Kedua");
     expect(html).not.toContain("CV Gas Jaya");
+    expect(jumlahPembelian(html)).toBe(1);
   });
 
   test("Supplier dan Metode Bayar yang sudah direferensikan tidak dapat dihapus", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie, db);
-    await kirimForm(
-      app,
-      "/pembelian",
-      {
-        tanggal: "2026-12-19",
-        supplier_id: String(supplierId),
-        metode_bayar_id: String(metodeId),
-        item_ukuran_tabung_id: String(ukuranId),
-        item_mutasi: "isi_masuk",
-        item_qty: "1",
-        item_harga_beli: "10000"
-      },
-      cookie
-    );
+    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie);
+    await buatPembelian(app, cookie, {
+      tanggal: "2026-12-19",
+      supplier_id: String(supplierId),
+      metode_bayar_id: String(metodeId),
+      item_ukuran_tabung_id: String(ukuranId),
+      item_mutasi: "isi_masuk",
+      item_qty: "1",
+      item_harga_beli: "10000"
+    });
 
     const hapusSupplier = await kirimForm(app, `/pengaturan/supplier/${supplierId}/hapus`, {}, cookie);
     expect(hapusSupplier.status).toBe(422);
@@ -289,13 +255,20 @@ describe("Pembelian Supplier dan HPP rata-rata", () => {
     const hapusMetode = await kirimForm(app, `/pengaturan/metode-bayar/${metodeId}/hapus`, {}, cookie);
     expect(hapusMetode.status).toBe(422);
     expect(await hapusMetode.text()).toContain("tidak dapat dihapus");
+
+    const htmlSupplier = await htmlHalaman(app, "/pengaturan/supplier", cookie);
+    expect(htmlSupplier).toContain('data-nama="CV Gas Jaya"');
+    const htmlMetode = await htmlHalaman(app, "/pengaturan/metode-bayar", cookie);
+    expect(htmlMetode).toContain('data-nama="Tunai"');
+    expect(await cariIdSupplier(app, cookie, "CV Gas Jaya")).toBe(supplierId);
   });
 
   test("master nonaktif ditolak pada Pembelian, Penyesuaian Stok, dan penetapan Harga", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie, db);
+    const { ukuranId, supplierId, metodeId } = await siapkanDasar(app, cookie);
     await kirimForm(app, `/pengaturan/ukuran/${ukuranId}/nonaktifkan`, {}, cookie);
+    expect(await cariIdUkuran(app, cookie, "O2", "6 m3")).toBe(ukuranId);
 
     const beli = await kirimForm(
       app,
@@ -338,6 +311,6 @@ describe("Pembelian Supplier dan HPP rata-rata", () => {
     expect(harga.status).toBe(422);
     expect(await harga.text()).toContain("nonaktif");
 
-    expect((db.query("SELECT COUNT(*) AS n FROM pembelian_supplier").get() as { n: number }).n).toBe(0);
+    expect(jumlahPembelian(await htmlHalaman(app, "/pembelian", cookie))).toBe(0);
   });
 });

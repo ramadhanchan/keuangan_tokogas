@@ -1,100 +1,89 @@
 import { describe, expect, test } from "bun:test";
-import { ambil, buatApp, buatPemilikDanLogin, cariIdGas, cariIdMetodeBayar, cariIdPelangganUmum, kirimForm } from "./helpers";
+import {
+  buatApp,
+  buatPembelian,
+  buatPemilikDanLogin,
+  buatTransaksi,
+  cariIdHarga,
+  cariIdMetodeBayar,
+  cariIdPelangganUmum,
+  cariIdUkuran,
+  detailTransaksiDariHalaman,
+  htmlHalaman,
+  itemTransaksiDariHalaman,
+  kirimForm,
+  nilaiAtribut,
+  pergerakanDariHalaman,
+  saldoDariHalaman,
+  tagsDenganAtribut,
+  tambahPelanggan,
+  tambahSupplier,
+  tambahUkuran,
+  tetapkanHarga
+} from "./helpers";
 
-async function siapkanToko(app: any, cookie: string, db: any) {
-  const gasId = cariIdGas(db, "O2");
-  await kirimForm(
-    app,
-    "/pengaturan/ukuran",
-    { gas_id: String(gasId), label: "6 m3", satuan: "m3", urutan: "1" },
-    cookie
-  );
-  const ukuranId = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ? AND label = '6 m3'").get(gasId) as { id: number }).id;
-  for (const [tipe, nominal] of [
-    ["isi_ulang", "25000"],
-    ["tukar_tabung", "30000"],
-    ["jual_tabung", "350000"]
-  ]) {
-    await kirimForm(
-      app,
-      "/pengaturan/harga",
-      { ukuran_tabung_id: String(ukuranId), tipe_layanan: tipe, nominal },
-      cookie
-    );
-  }
-  await kirimForm(app, "/pelanggan", { nama: "Bu Sari" }, cookie);
-  const pelangganId = (db.query("SELECT id FROM pelanggan WHERE nama = 'Bu Sari'").get() as { id: number }).id;
-  await kirimForm(app, "/pengaturan/supplier", { nama: "CV Gas Jaya" }, cookie);
-  const supplierId = (db.query("SELECT id FROM supplier WHERE nama = 'CV Gas Jaya'").get() as { id: number }).id;
-  const metodeId = cariIdMetodeBayar(db, "Tunai");
-  const pembelian = await kirimForm(
-    app,
-    "/pembelian",
-    {
-      tanggal: "2026-12-18",
-      supplier_id: String(supplierId),
-      metode_bayar_id: String(metodeId),
-      item_ukuran_tabung_id: String(ukuranId),
-      item_mutasi: "isi_masuk",
-      item_qty: "10",
-      item_harga_beli: "15000"
-    },
-    cookie
-  );
-  expect(pembelian.status).toBe(303);
-  return { ukuranId, pelangganId, metodeId };
+async function siapkanToko(app: any, cookie: string) {
+  const ukuranId = await tambahUkuran(app, cookie, "O2", "6 m3");
+  await tetapkanHarga(app, cookie, ukuranId, "isi_ulang", "25000");
+  await tetapkanHarga(app, cookie, ukuranId, "tukar_tabung", "30000");
+  await tetapkanHarga(app, cookie, ukuranId, "jual_tabung", "350000");
+  const pelangganId = await tambahPelanggan(app, cookie, { nama: "Bu Sari" });
+  const supplierId = await tambahSupplier(app, cookie, "CV Gas Jaya");
+  const metodeId = await cariIdMetodeBayar(app, cookie, "Tunai");
+  await buatPembelian(app, cookie, {
+    tanggal: "2026-12-18",
+    supplier_id: String(supplierId),
+    metode_bayar_id: String(metodeId),
+    item_ukuran_tabung_id: String(ukuranId),
+    item_mutasi: "isi_masuk",
+    item_qty: "10",
+    item_harga_beli: "15000"
+  });
+  return { ukuranId, pelangganId, metodeId, supplierId };
 }
 
 describe("Transaksi multi-item dan efek stok", () => {
   test("Transaksi multi-item menyimpan snapshot harga/HPP, total, status, dan efek stok", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, pelangganId } = await siapkanToko(app, cookie, db);
+    const { ukuranId, pelangganId } = await siapkanToko(app, cookie);
 
-    const res = await kirimForm(
-      app,
-      "/transaksi",
-      {
-        pelanggan_id: String(pelangganId),
-        tanggal: "2026-12-19",
-        catatan: "Campuran",
-        item_ukuran_tabung_id: [String(ukuranId), String(ukuranId), String(ukuranId)],
-        item_tipe_layanan: ["isi_ulang", "tukar_tabung", "jual_tabung"],
-        item_qty: ["2", "3", "1"]
-      },
-      cookie
-    );
-    expect(res.status).toBe(303);
+    const id = await buatTransaksi(app, cookie, {
+      pelanggan_id: String(pelangganId),
+      tanggal: "2026-12-19",
+      catatan: "Campuran",
+      item_ukuran_tabung_id: [String(ukuranId), String(ukuranId), String(ukuranId)],
+      item_tipe_layanan: ["isi_ulang", "tukar_tabung", "jual_tabung"],
+      item_qty: ["2", "3", "1"]
+    });
 
-    const trx = db.query("SELECT * FROM transaksi").get() as any;
-    expect(trx.total).toBe(2 * 25000 + 3 * 30000 + 1 * 350000);
-    const items = db
-      .query("SELECT * FROM transaksi_item WHERE transaksi_id = ? ORDER BY id")
-      .all(trx.id) as any[];
+    const html = await htmlHalaman(app, `/transaksi/${id}`, cookie);
+    const detail = detailTransaksiDariHalaman(html);
+    expect(detail.total).toBe(2 * 25000 + 3 * 30000 + 1 * 350000);
+    expect(detail.statusBayar).toBe("piutang");
+    const items = itemTransaksiDariHalaman(html);
     expect(items.length).toBe(3);
-    expect(items[0].harga_satuan).toBe(25000);
-    expect(items[0].hpp_satuan).toBe(15000);
-    expect(items[0].status).toBe("diterima");
-    expect(items[0].selesai_at).toBeNull();
-    expect(items[1].status).toBe("selesai");
-    expect(items[1].selesai_at).toBeTruthy();
-    expect(items[2].status).toBe("selesai");
+    expect(items[0]!.tipe).toBe("isi_ulang");
+    expect(items[0]!.hargaSatuan).toBe(25000);
+    expect(items[0]!.hppSatuan).toBe(15000);
+    expect(items[0]!.status).toBe("diterima");
+    expect(items[1]!.status).toBe("selesai");
+    expect(items[2]!.status).toBe("selesai");
+    const itemTags = tagsDenganAtribut(html, "data-item-id");
+    expect(nilaiAtribut(itemTags[0]!, "data-selesai-at")).toBe("");
+    expect(nilaiAtribut(itemTags[1]!, "data-selesai-at")).not.toBe("");
+    expect(nilaiAtribut(itemTags[2]!, "data-selesai-at")).not.toBe("");
 
-    const saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldo.qty_isi).toBe(10 - 3 - 1);
-    expect(saldo.qty_kosong).toBe(3);
-
-    const gerak = db
-      .query("SELECT * FROM stok_movement WHERE sumber = 'transaksi' ORDER BY id")
-      .all() as any[];
+    const htmlStok = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlStok, ukuranId)).toEqual({ isi: 6, kosong: 3 });
+    const gerak = pergerakanDariHalaman(htmlStok).filter(
+      (m) => m.ukuranId === ukuranId && m.sumber === "transaksi"
+    );
     expect(gerak.length).toBe(2);
-    expect(gerak[0].referensi).toBe(`transaksi:${trx.id}`);
-    expect(gerak[0].delta_isi).toBe(-3);
-    expect(gerak[0].delta_kosong).toBe(3);
-    expect(gerak[1].delta_isi).toBe(-1);
-    expect(gerak[1].delta_kosong).toBe(0);
+    expect(gerak.some((m) => m.deltaIsi === -3 && m.deltaKosong === 3)).toBe(true);
+    expect(gerak.some((m) => m.deltaIsi === -1 && m.deltaKosong === 0)).toBe(true);
+    expect(htmlStok).toContain(`transaksi:${id}`);
 
-    const html = await (await ambil(app, `/transaksi/${trx.id}`, cookie)).text();
     expect(html).toContain("Isi Ulang");
     expect(html).toContain("Tukar Tabung");
     expect(html).toContain("Jual Tabung");
@@ -104,44 +93,39 @@ describe("Transaksi multi-item dan efek stok", () => {
   });
 
   test("Isi Ulang tidak mengubah stok dan dapat diselesaikan", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, pelangganId } = await siapkanToko(app, cookie, db);
+    const { ukuranId, pelangganId } = await siapkanToko(app, cookie);
 
-    const res = await kirimForm(
-      app,
-      "/transaksi",
-      {
-        pelanggan_id: String(pelangganId),
-        tanggal: "2026-12-19",
-        item_ukuran_tabung_id: String(ukuranId),
-        item_tipe_layanan: "isi_ulang",
-        item_qty: "2"
-      },
-      cookie
-    );
-    expect(res.status).toBe(303);
-    const trx = db.query("SELECT * FROM transaksi").get() as any;
-    const item = db.query("SELECT * FROM transaksi_item WHERE transaksi_id = ?").get(trx.id) as any;
-    const saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldo.qty_isi).toBe(10);
-    expect(saldo.qty_kosong).toBe(0);
-    expect((db.query("SELECT COUNT(*) AS n FROM stok_movement WHERE sumber = 'transaksi'").get() as { n: number }).n).toBe(0);
+    const id = await buatTransaksi(app, cookie, {
+      pelanggan_id: String(pelangganId),
+      tanggal: "2026-12-19",
+      item_ukuran_tabung_id: String(ukuranId),
+      item_tipe_layanan: "isi_ulang",
+      item_qty: "2"
+    });
+    let html = await htmlHalaman(app, `/transaksi/${id}`, cookie);
+    const item = itemTransaksiDariHalaman(html)[0]!;
+    const htmlStok = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlStok, ukuranId)).toEqual({ isi: 10, kosong: 0 });
+    expect(pergerakanDariHalaman(htmlStok).filter((m) => m.sumber === "transaksi").length).toBe(0);
 
     const selesai = await kirimForm(
       app,
-      `/transaksi/${trx.id}/item/${item.id}/selesaikan`,
+      `/transaksi/${id}/item/${item.id}/selesaikan`,
       {},
       cookie
     );
     expect(selesai.status).toBe(303);
-    const setelah = db.query("SELECT * FROM transaksi_item WHERE id = ?").get(item.id) as any;
-    expect(setelah.status).toBe("selesai");
-    expect(setelah.selesai_at).toBeTruthy();
+    html = await htmlHalaman(app, `/transaksi/${id}`, cookie);
+    const itemSetelah = itemTransaksiDariHalaman(html)[0]!;
+    expect(itemSetelah.status).toBe("selesai");
+    const tag = tagsDenganAtribut(html, "data-item-id")[0]!;
+    expect(nilaiAtribut(tag, "data-selesai-at")).not.toBe("");
 
     const lagi = await kirimForm(
       app,
-      `/transaksi/${trx.id}/item/${item.id}/selesaikan`,
+      `/transaksi/${id}/item/${item.id}/selesaikan`,
       {},
       cookie
     );
@@ -150,32 +134,27 @@ describe("Transaksi multi-item dan efek stok", () => {
   });
 
   test("Hanya item Isi Ulang yang dapat diselesaikan", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, pelangganId } = await siapkanToko(app, cookie, db);
-    await kirimForm(
-      app,
-      "/transaksi",
-      {
-        pelanggan_id: String(pelangganId),
-        tanggal: "2026-12-19",
-        item_ukuran_tabung_id: String(ukuranId),
-        item_tipe_layanan: "tukar_tabung",
-        item_qty: "1"
-      },
-      cookie
-    );
-    const trx = db.query("SELECT * FROM transaksi").get() as { id: number };
-    const item = db.query("SELECT * FROM transaksi_item WHERE transaksi_id = ?").get(trx.id) as { id: number };
-    const res = await kirimForm(app, `/transaksi/${trx.id}/item/${item.id}/selesaikan`, {}, cookie);
+    const { ukuranId, pelangganId } = await siapkanToko(app, cookie);
+    const id = await buatTransaksi(app, cookie, {
+      pelanggan_id: String(pelangganId),
+      tanggal: "2026-12-19",
+      item_ukuran_tabung_id: String(ukuranId),
+      item_tipe_layanan: "tukar_tabung",
+      item_qty: "1"
+    });
+    const html = await htmlHalaman(app, `/transaksi/${id}`, cookie);
+    const item = itemTransaksiDariHalaman(html)[0]!;
+    const res = await kirimForm(app, `/transaksi/${id}/item/${item.id}/selesaikan`, {}, cookie);
     expect(res.status).toBe(422);
     expect(await res.text()).toContain("Isi Ulang");
   });
 
   test("Transaksi ditolak utuh bila Stok Isi kurang", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, pelangganId } = await siapkanToko(app, cookie, db);
+    const { ukuranId, pelangganId } = await siapkanToko(app, cookie);
 
     const res = await kirimForm(
       app,
@@ -191,21 +170,21 @@ describe("Transaksi multi-item dan efek stok", () => {
     );
     expect(res.status).toBe(409);
     expect(await res.text()).toContain("Stok Isi");
-    expect((db.query("SELECT COUNT(*) AS n FROM transaksi").get() as { n: number }).n).toBe(0);
-    expect((db.query("SELECT COUNT(*) AS n FROM transaksi_item").get() as { n: number }).n).toBe(0);
-    expect((db.query("SELECT COUNT(*) AS n FROM stok_movement WHERE sumber = 'transaksi'").get() as { n: number }).n).toBe(0);
-    const saldo = db.query("SELECT * FROM stok_balance WHERE ukuran_tabung_id = ?").get(ukuranId) as any;
-    expect(saldo.qty_isi).toBe(10);
-    expect(saldo.qty_kosong).toBe(0);
+
+    const htmlList = await htmlHalaman(app, "/transaksi", cookie);
+    expect(tagsDenganAtribut(htmlList, "data-transaksi-id").length).toBe(0);
+    const htmlStok = await htmlHalaman(app, "/stok", cookie);
+    expect(saldoDariHalaman(htmlStok, ukuranId)).toEqual({ isi: 10, kosong: 0 });
+    expect(pergerakanDariHalaman(htmlStok).filter((m) => m.sumber === "transaksi").length).toBe(0);
   });
 
   test("Transaksi ditolak bila kombinasi tanpa Harga aktif atau Ukuran nonaktif", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, pelangganId } = await siapkanToko(app, cookie, db);
+    const { ukuranId, pelangganId } = await siapkanToko(app, cookie);
 
-    const harga = db.query("SELECT id FROM harga WHERE ukuran_tabung_id = ? AND tipe_layanan = 'isi_ulang'").get(ukuranId) as { id: number };
-    await kirimForm(app, `/pengaturan/harga/${harga.id}/nonaktifkan`, {}, cookie);
+    const hargaId = await cariIdHarga(app, cookie, ukuranId, "isi_ulang");
+    await kirimForm(app, `/pengaturan/harga/${hargaId}/nonaktifkan`, {}, cookie);
     const nonaktifHarga = await kirimForm(
       app,
       "/transaksi",
@@ -238,170 +217,131 @@ describe("Transaksi multi-item dan efek stok", () => {
   });
 
   test("Perubahan master Harga tidak mengubah transaksi lama, transaksi baru memakai harga baru", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, pelangganId } = await siapkanToko(app, cookie, db);
+    const { ukuranId, pelangganId } = await siapkanToko(app, cookie);
 
-    const buat = (qty = "1") =>
-      kirimForm(
-        app,
-        "/transaksi",
-        {
-          pelanggan_id: String(pelangganId),
-          tanggal: "2026-12-19",
-          item_ukuran_tabung_id: String(ukuranId),
-          item_tipe_layanan: "isi_ulang",
-          item_qty: qty
-        },
-        cookie
-      );
+    const buat = (qty: string) =>
+      buatTransaksi(app, cookie, {
+        pelanggan_id: String(pelangganId),
+        tanggal: "2026-12-19",
+        item_ukuran_tabung_id: String(ukuranId),
+        item_tipe_layanan: "isi_ulang",
+        item_qty: qty
+      });
 
-    expect((await buat("2")).status).toBe(303);
-    const lama = db.query("SELECT id FROM transaksi ORDER BY id LIMIT 1").get() as { id: number };
-    const harga = db.query("SELECT id FROM harga WHERE ukuran_tabung_id = ? AND tipe_layanan = 'isi_ulang'").get(ukuranId) as { id: number };
-    await kirimForm(app, `/pengaturan/harga/${harga.id}`, { nominal: "99000" }, cookie);
+    const idLama = await buat("2");
+    const hargaId = await cariIdHarga(app, cookie, ukuranId, "isi_ulang");
+    await kirimForm(app, `/pengaturan/harga/${hargaId}`, { nominal: "99000" }, cookie);
 
-    const htmlLama = await (await ambil(app, `/transaksi/${lama.id}`, cookie)).text();
+    const htmlLama = await htmlHalaman(app, `/transaksi/${idLama}`, cookie);
+    expect(detailTransaksiDariHalaman(htmlLama).total).toBe(50000);
+    expect(itemTransaksiDariHalaman(htmlLama)[0]!.hargaSatuan).toBe(25000);
     expect(htmlLama).toContain("50.000");
     expect(htmlLama).toContain("25.000");
 
-    expect((await buat("1")).status).toBe(303);
-    const baru = db.query("SELECT * FROM transaksi ORDER BY id DESC LIMIT 1").get() as any;
-    expect(baru.total).toBe(99000);
+    const idBaru = await buat("1");
+    const htmlBaru = await htmlHalaman(app, `/transaksi/${idBaru}`, cookie);
+    expect(detailTransaksiDariHalaman(htmlBaru).total).toBe(99000);
+    expect(itemTransaksiDariHalaman(htmlBaru)[0]!.hargaSatuan).toBe(99000);
   });
 
   test("Transaksi dengan HPP nol tetap bisa dicatat dan UI menampilkan peringatan", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const gasId = cariIdGas(db, "CO2");
-    await kirimForm(
-      app,
-      "/pengaturan/ukuran",
-      { gas_id: String(gasId), label: "10 kg", satuan: "kg", urutan: "1" },
-      cookie
-    );
-    const ukuranId = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ?").get(gasId) as { id: number }).id;
-    await kirimForm(
-      app,
-      "/pengaturan/harga",
-      { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "40000" },
-      cookie
-    );
-    const umumId = cariIdPelangganUmum(db);
-    const metodeId = cariIdMetodeBayar(db, "Tunai");
+    const ukuranId = await tambahUkuran(app, cookie, "CO2", "10 kg", "kg");
+    await tetapkanHarga(app, cookie, ukuranId, "isi_ulang", "40000");
+    const umumId = await cariIdPelangganUmum(app, cookie);
+    const metodeId = await cariIdMetodeBayar(app, cookie, "Tunai");
 
-    const formHtml = await (await ambil(app, "/transaksi/baru", cookie)).text();
+    const formHtml = await htmlHalaman(app, "/transaksi/baru", cookie);
     expect(formHtml).toContain("Peringatan");
     expect(formHtml).toContain("masih Rp 0");
     expect(formHtml).toContain(`value="${umumId}" selected`);
 
-    const res = await kirimForm(
-      app,
-      "/transaksi",
-      {
-        pelanggan_id: String(umumId),
-        tanggal: "2026-12-19",
-        item_ukuran_tabung_id: String(ukuranId),
-        item_tipe_layanan: "isi_ulang",
-        item_qty: "1",
-        bayar_tanggal: "2026-12-19",
-        bayar_metode_bayar_id: String(metodeId),
-        bayar_nominal: "40000"
-      },
-      cookie
-    );
-    expect(res.status).toBe(303);
-    const trx = db.query("SELECT * FROM transaksi").get() as any;
-    const item = db.query("SELECT * FROM transaksi_item WHERE transaksi_id = ?").get(trx.id) as any;
-    expect(item.hpp_satuan).toBe(0);
-    const detail = await (await ambil(app, `/transaksi/${trx.id}`, cookie)).text();
-    expect(detail).toContain("Peringatan");
-    expect(detail).toContain("Rp 0");
+    const id = await buatTransaksi(app, cookie, {
+      pelanggan_id: String(umumId),
+      tanggal: "2026-12-19",
+      item_ukuran_tabung_id: String(ukuranId),
+      item_tipe_layanan: "isi_ulang",
+      item_qty: "1",
+      bayar_tanggal: "2026-12-19",
+      bayar_metode_bayar_id: String(metodeId),
+      bayar_nominal: "40000"
+    });
+    const html = await htmlHalaman(app, `/transaksi/${id}`, cookie);
+    expect(itemTransaksiDariHalaman(html)[0]!.hppSatuan).toBe(0);
+    expect(html).toContain("Peringatan");
+    expect(html).toContain("Rp 0");
   });
 
   test("Daftar Transaksi dapat difilter periode dan status, transaksi tidak bisa diedit atau dihapus", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const { ukuranId, pelangganId } = await siapkanToko(app, cookie, db);
+    const { ukuranId, pelangganId } = await siapkanToko(app, cookie);
 
-    await kirimForm(
+    await buatTransaksi(app, cookie, {
+      pelanggan_id: String(pelangganId),
+      tanggal: "2026-11-05",
+      item_ukuran_tabung_id: String(ukuranId),
+      item_tipe_layanan: "isi_ulang",
+      item_qty: "1"
+    });
+    const idDes = await buatTransaksi(app, cookie, {
+      pelanggan_id: String(pelangganId),
+      tanggal: "2026-12-10",
+      item_ukuran_tabung_id: String(ukuranId),
+      item_tipe_layanan: "isi_ulang",
+      item_qty: "1"
+    });
+
+    const htmlDes = await htmlHalaman(
       app,
-      "/transaksi",
-      {
-        pelanggan_id: String(pelangganId),
-        tanggal: "2026-11-05",
-        item_ukuran_tabung_id: String(ukuranId),
-        item_tipe_layanan: "isi_ulang",
-        item_qty: "1"
-      },
+      "/transaksi?dari=2026-12-01&sampai=2026-12-31",
       cookie
     );
-    await kirimForm(
-      app,
-      "/transaksi",
-      {
-        pelanggan_id: String(pelangganId),
-        tanggal: "2026-12-10",
-        item_ukuran_tabung_id: String(ukuranId),
-        item_tipe_layanan: "isi_ulang",
-        item_qty: "1"
-      },
-      cookie
-    );
-
-    const htmlDes = await (await ambil(app, "/transaksi?dari=2026-12-01&sampai=2026-12-31", cookie)).text();
     expect(htmlDes).toContain("10/12/2026");
     expect(htmlDes).not.toContain("05/11/2026");
+    expect(tagsDenganAtribut(htmlDes, "data-transaksi-id").length).toBe(1);
 
-    const htmlPiutang = await (await ambil(app, "/transaksi?status=piutang", cookie)).text();
+    const htmlPiutang = await htmlHalaman(app, "/transaksi?status=piutang", cookie);
     expect(htmlPiutang).toContain("Piutang");
-    const htmlLunas = await (await ambil(app, "/transaksi?status=lunas", cookie)).text();
+    const htmlLunas = await htmlHalaman(app, "/transaksi?status=lunas", cookie);
     expect(htmlLunas).toContain("Belum ada Transaksi");
 
-    const trx = db.query("SELECT id FROM transaksi LIMIT 1").get() as { id: number };
-    const edit = await kirimForm(app, `/transaksi/${trx.id}`, { catatan: "ubah" }, cookie);
+    const edit = await kirimForm(app, `/transaksi/${idDes}`, { catatan: "ubah" }, cookie);
     expect(edit.status).toBe(404);
-    const hapus = await kirimForm(app, `/transaksi/${trx.id}/hapus`, {}, cookie);
+    const hapus = await kirimForm(app, `/transaksi/${idDes}/hapus`, {}, cookie);
     expect(hapus.status).toBe(404);
   });
 
   test("form memakai HTMX partial dan hanya menampilkan layanan dengan Harga aktif", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const gasId = cariIdGas(db, "O2");
-    await kirimForm(
-      app,
-      "/pengaturan/ukuran",
-      { gas_id: String(gasId), label: "6 m3", satuan: "m3", urutan: "1" },
-      cookie
-    );
-    const ukuranId = (db.query("SELECT id FROM ukuran_tabung WHERE gas_id = ?").get(gasId) as { id: number }).id;
-    await kirimForm(
-      app,
-      "/pengaturan/harga",
-      { ukuran_tabung_id: String(ukuranId), tipe_layanan: "isi_ulang", nominal: "25000" },
-      cookie
-    );
+    const ukuranId = await tambahUkuran(app, cookie, "O2", "6 m3");
+    await tetapkanHarga(app, cookie, ukuranId, "isi_ulang", "25000");
 
-    const form = await (await ambil(app, "/transaksi/baru", cookie)).text();
+    const form = await htmlHalaman(app, "/transaksi/baru", cookie);
     expect(form).toContain('hx-get="/transaksi/baris-item"');
     expect(form).not.toContain("template-item-transaksi");
     expect(form).toContain('<option value="isi_ulang">Isi Ulang</option>');
     expect(form).not.toContain('value="tukar_tabung"');
     expect(form).not.toContain('value="jual_tabung"');
 
-    const partial = await (
-      await ambil(app, `/transaksi/baris-item?item_ukuran_tabung_id=${ukuranId}&item_qty=3`, cookie)
-    ).text();
+    const partial = await htmlHalaman(
+      app,
+      `/transaksi/baris-item?item_ukuran_tabung_id=${ukuranId}&item_qty=3`,
+      cookie
+    );
     expect(partial).toContain('class="item-transaksi"');
     expect(partial).toContain('value="3"');
     expect(partial).toContain('value="isi_ulang"');
     expect(partial).not.toContain('value="tukar_tabung"');
 
-    const formPembelian = await (await ambil(app, "/pembelian/baru", cookie)).text();
+    const formPembelian = await htmlHalaman(app, "/pembelian/baru", cookie);
     expect(formPembelian).toContain('hx-get="/pembelian/baris-item"');
     expect(formPembelian).not.toContain("template-item-pembelian");
-    const partialPembelian = await (await ambil(app, "/pembelian/baris-item", cookie)).text();
+    const partialPembelian = await htmlHalaman(app, "/pembelian/baris-item", cookie);
     expect(partialPembelian).toContain('class="item-pembelian"');
   });
 

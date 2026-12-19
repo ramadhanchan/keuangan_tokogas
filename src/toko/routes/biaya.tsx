@@ -126,7 +126,12 @@ export function daftarkanBiaya(app: Hono<any>, deps: { db: Database }) {
                 </thead>
                 <tbody>
                   {daftar.map((b) => (
-                    <tr>
+                    <tr
+                      data-biaya-id={String(b.id)}
+                      data-kategori-biaya-id={String(b.kategori_biaya_id)}
+                      data-nominal={String(b.nominal)}
+                      data-tanggal={b.tanggal}
+                    >
                       <td>{formatTanggal(b.tanggal)}</td>
                       <td>{b.kategori_nama}</td>
                       <td class="text-right">{formatRupiah(b.nominal)}</td>

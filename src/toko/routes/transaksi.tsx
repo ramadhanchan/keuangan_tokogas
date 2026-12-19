@@ -201,7 +201,12 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
                 </thead>
                 <tbody>
                   {daftar.map((t) => (
-                    <tr>
+                    <tr
+                      data-transaksi-id={String(t.id)}
+                      data-status-bayar={t.status_bayar}
+                      data-total={String(t.total)}
+                      data-sisa={String(t.sisa)}
+                    >
                       <td>{formatTanggal(t.tanggal)}</td>
                       <td>{t.pelanggan_nama}</td>
                       <td class="text-right">{formatRupiah(t.total)}</td>
@@ -477,7 +482,14 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
               masih Rp 0 saat Transaksi dibuat.
             </div>
           ) : null}
-          <div class="card grid gap-2 text-sm sm:grid-cols-2">
+          <div
+            class="card grid gap-2 text-sm sm:grid-cols-2"
+            data-transaksi-detail={String(data.transaksi.id)}
+            data-total={String(data.transaksi.total)}
+            data-sisa={String(data.sisa)}
+            data-status-bayar={data.status_bayar}
+            data-pelanggan-id={String(data.transaksi.pelanggan_id)}
+          >
             <p>
               <span class="text-tinta/60">Pelanggan:</span>{" "}
               <a class="underline" href={`/pelanggan/${data.transaksi.pelanggan_id}`}>
@@ -510,6 +522,7 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
                   <th>Layanan</th>
                   <th class="text-right">Qty</th>
                   <th class="text-right">Harga Satuan</th>
+                  <th class="text-right">HPP Satuan</th>
                   <th class="text-right">Subtotal</th>
                   <th>Status</th>
                   <th>Aksi</th>
@@ -517,13 +530,22 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
               </thead>
               <tbody>
                 {data.items.map((item) => (
-                  <tr>
+                  <tr
+                    data-item-id={String(item.id)}
+                    data-tipe-layanan={item.tipe_layanan}
+                    data-qty={String(item.qty)}
+                    data-status={item.status}
+                    data-selesai-at={item.selesai_at ?? ""}
+                    data-harga-satuan={String(item.harga_satuan)}
+                    data-hpp-satuan={String(item.hpp_satuan)}
+                  >
                     <td>
                       {item.gas_nama} — {item.ukuran_label} ({item.satuan})
                     </td>
                     <td>{labelTipeLayanan(item.tipe_layanan)}</td>
                     <td class="text-right">{item.qty}</td>
                     <td class="text-right">{formatRupiah(item.harga_satuan)}</td>
+                    <td class="text-right">{formatRupiah(item.hpp_satuan)}</td>
                     <td class="text-right">{formatRupiah(item.qty * item.harga_satuan)}</td>
                     <td>{item.status === "diterima" ? "Diterima" : "Selesai"}</td>
                     <td>
@@ -563,7 +585,11 @@ export function daftarkanTransaksi(app: Hono<any>, deps: { db: Database }) {
                   </thead>
                   <tbody>
                     {data.pembayaran.map((p) => (
-                      <tr>
+                      <tr
+                        data-pembayaran-id={String(p.id)}
+                        data-metode-bayar-id={String(p.metode_bayar_id)}
+                        data-nominal={String(p.nominal)}
+                      >
                         <td>{formatTanggal(p.tanggal)}</td>
                         <td>{p.metode_nama}</td>
                         <td class="text-right">{formatRupiah(p.nominal)}</td>

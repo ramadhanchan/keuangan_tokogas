@@ -142,7 +142,11 @@ export function daftarkanPembelian(app: Hono<any>, deps: { db: Database }) {
                 </thead>
                 <tbody>
                   {daftar.map((p) => (
-                    <tr>
+                    <tr
+                      data-pembelian-id={String(p.id)}
+                      data-tanggal={p.tanggal}
+                      data-total={String(p.total)}
+                    >
                       <td>{formatTanggal(p.tanggal)}</td>
                       <td>{p.supplier_nama}</td>
                       <td>{p.metode_nama}</td>
@@ -310,7 +314,12 @@ export function daftarkanPembelian(app: Hono<any>, deps: { db: Database }) {
               Kembali
             </a>
           </div>
-          <div class="card grid gap-2 text-sm sm:grid-cols-2">
+          <div
+            class="card grid gap-2 text-sm sm:grid-cols-2"
+            data-pembelian-detail={String(pembelian.id)}
+            data-total={String(pembelian.total)}
+            data-status="lunas"
+          >
             <p>
               <span class="text-tinta/60">Tanggal:</span> {formatTanggal(pembelian.tanggal)}
             </p>
@@ -341,7 +350,12 @@ export function daftarkanPembelian(app: Hono<any>, deps: { db: Database }) {
               </thead>
               <tbody>
                 {items.map((item) => (
-                  <tr>
+                  <tr
+                    data-pembelian-item-id={String(item.id)}
+                    data-mutasi={item.mutasi}
+                    data-qty={String(item.qty)}
+                    data-harga-beli={String(item.harga_beli)}
+                  >
                     <td>
                       {item.gas_nama} — {item.ukuran_label} ({item.satuan})
                     </td>

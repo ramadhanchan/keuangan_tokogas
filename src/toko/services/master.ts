@@ -14,6 +14,7 @@ export interface Harga {
   diubah_at: string;
   ukuran_label?: string;
   gas_nama?: string;
+  hpp_rata?: number;
 }
 
 export function daftarHarga(
@@ -30,10 +31,12 @@ export function daftarHarga(
   const where = syarat.length ? `WHERE ${syarat.join(" AND ")}` : "";
   return db
     .query(
-      `SELECT h.*, u.label AS ukuran_label, g.nama AS gas_nama
+      `SELECT h.*, u.label AS ukuran_label, g.nama AS gas_nama,
+              COALESCE(hp.avg_cost, 0) AS hpp_rata
        FROM harga h
        JOIN ukuran_tabung u ON u.id = h.ukuran_tabung_id
        JOIN gas g ON g.id = u.gas_id
+       LEFT JOIN hpp_pool hp ON hp.ukuran_tabung_id = h.ukuran_tabung_id
        ${where}
        ORDER BY g.id, u.urutan, u.id, h.tipe_layanan`
     )

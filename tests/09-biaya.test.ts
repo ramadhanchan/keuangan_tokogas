@@ -1,12 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { ambil, buatApp, buatPemilikDanLogin, cariIdKategori, kirimForm } from "./helpers";
+import {
+  buatApp,
+  buatPemilikDanLogin,
+  cariIdKategori,
+  htmlHalaman,
+  kirimForm,
+  nilaiAtribut,
+  tagsDenganAtribut
+} from "./helpers";
 import { tanggalHariIni } from "../src/toko/lib/format";
 
 describe("Biaya Operasional", () => {
   test("Pemilik dapat mencatat Biaya Operasional dan melihatnya sesuai periode", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const kategoriId = cariIdKategori(db, "Bensin/Uang Jalan");
+    const kategoriId = await cariIdKategori(app, cookie, "Bensin/Uang Jalan");
 
     const res = await kirimForm(
       app,
@@ -20,26 +28,36 @@ describe("Biaya Operasional", () => {
       cookie
     );
     expect(res.status).toBe(303);
-    const row = db.query("SELECT * FROM biaya_operasional").get() as any;
-    expect(row.nominal).toBe(25000);
-    expect(row.kategori_biaya_id).toBe(kategoriId);
-    expect(row.catatan).toBe("Isi bensin motor");
 
-    const html = await (await ambil(app, "/biaya", cookie)).text();
+    const html = await htmlHalaman(app, "/biaya", cookie);
+    const baris = tagsDenganAtribut(html, "data-biaya-id");
+    expect(baris.length).toBe(1);
+    expect(nilaiAtribut(baris[0]!, "data-kategori-biaya-id")).toBe(String(kategoriId));
+    expect(nilaiAtribut(baris[0]!, "data-nominal")).toBe("25000");
+    expect(nilaiAtribut(baris[0]!, "data-tanggal")).toBe("2026-12-19");
     expect(html).toContain("Bensin/Uang Jalan");
     expect(html).toContain("25.000");
     expect(html).toContain("Isi bensin motor");
 
-    const htmlFilter = await (await ambil(app, "/biaya?dari=2026-12-01&sampai=2026-12-31", cookie)).text();
+    const htmlFilter = await htmlHalaman(
+      app,
+      "/biaya?dari=2026-12-01&sampai=2026-12-31",
+      cookie
+    );
     expect(htmlFilter).toContain("Isi bensin motor");
-    const htmlLuar = await (await ambil(app, "/biaya?dari=2026-11-01&sampai=2026-11-30", cookie)).text();
+    const htmlLuar = await htmlHalaman(
+      app,
+      "/biaya?dari=2026-11-01&sampai=2026-11-30",
+      cookie
+    );
     expect(htmlLuar).not.toContain("Isi bensin motor");
+    expect(tagsDenganAtribut(htmlLuar, "data-biaya-id").length).toBe(0);
   });
 
   test("nominal nol, negatif, atau bukan angka ditolak dengan pesan Bahasa Indonesia", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const kategoriId = cariIdKategori(db, "Lain-lain");
+    const kategoriId = await cariIdKategori(app, cookie, "Lain-lain");
 
     for (const nominal of ["0", "-1000", "abc", "100.5"]) {
       const res = await kirimForm(
@@ -52,16 +70,17 @@ describe("Biaya Operasional", () => {
       const teks = await res.text();
       expect(teks).toMatch(/minimal 1|angka bulat/);
     }
-    expect((db.query("SELECT COUNT(*) AS n FROM biaya_operasional").get() as { n: number }).n).toBe(0);
+    const html = await htmlHalaman(app, "/biaya", cookie);
+    expect(tagsDenganAtribut(html, "data-biaya-id").length).toBe(0);
   });
 
   test("kategori nonaktif tidak bisa dipilih pada formulir dan ditolak server", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
-    const kategoriId = cariIdKategori(db, "Servis Kendaraan");
+    const kategoriId = await cariIdKategori(app, cookie, "Servis Kendaraan");
     await kirimForm(app, `/pengaturan/kategori-biaya/${kategoriId}/nonaktifkan`, {}, cookie);
 
-    const html = await (await ambil(app, "/biaya", cookie)).text();
+    const html = await htmlHalaman(app, "/biaya", cookie);
     expect(html).not.toContain(`<option value="${kategoriId}">Servis Kendaraan</option>`);
 
     const res = await kirimForm(
@@ -75,7 +94,7 @@ describe("Biaya Operasional", () => {
   });
 
   test("kategori wajib dipilih dan tanggal default mengikuti zona Asia/Jakarta", async () => {
-    const { app, db } = buatApp();
+    const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);
 
     const tanpaKategori = await kirimForm(
@@ -87,8 +106,8 @@ describe("Biaya Operasional", () => {
     expect(tanpaKategori.status).toBe(422);
     expect(await tanpaKategori.text()).toContain("Kategori Biaya");
 
-    const html = await (await ambil(app, "/biaya", cookie)).text();
+    const html = await htmlHalaman(app, "/biaya", cookie);
     expect(html).toContain(`value="${tanggalHariIni()}"`);
-    expect((db.query("SELECT COUNT(*) AS n FROM biaya_operasional").get() as { n: number }).n).toBe(0);
+    expect(tagsDenganAtribut(html, "data-biaya-id").length).toBe(0);
   });
 });

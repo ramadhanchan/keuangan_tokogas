@@ -128,7 +128,12 @@ export function daftarkanPelanggan(app: Hono<any>, deps: { db: Database }) {
               </thead>
               <tbody>
                 {daftar.map((p) => (
-                  <tr>
+                  <tr
+                    data-pelanggan-id={String(p.id)}
+                    data-nama={p.nama}
+                    data-umum={String(p.umum)}
+                    data-aktif={String(p.aktif)}
+                  >
                     <td>
                       <a href={`/pelanggan/${p.id}`} class="font-medium underline">
                         {p.nama}
@@ -258,7 +263,12 @@ export function daftarkanPelanggan(app: Hono<any>, deps: { db: Database }) {
                   </thead>
                   <tbody>
                     {transaksi.map((t) => (
-                      <tr>
+                      <tr
+                        data-transaksi-id={String(t.id)}
+                        data-status-bayar={t.status_bayar}
+                        data-total={String(t.total)}
+                        data-sisa={String(t.sisa)}
+                      >
                         <td>
                           <a href={`/transaksi/${t.id}`} class="underline">
                             {formatTanggal(t.tanggal)}

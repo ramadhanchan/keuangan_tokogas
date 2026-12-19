@@ -103,13 +103,21 @@ export function daftarkanPengaturanMaster(app: Hono<any>, deps: { db: Database }
                   <th>Gas / Ukuran</th>
                   <th>Layanan</th>
                   <th>Harga</th>
+                  <th>HPP Rata-rata</th>
                   <th>Status</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {daftar.map((h) => (
-                  <tr>
+                  <tr
+                    data-harga-id={String(h.id)}
+                    data-ukuran-id={String(h.ukuran_tabung_id)}
+                    data-tipe-layanan={h.tipe_layanan}
+                    data-nominal={String(h.nominal)}
+                    data-aktif={String(h.aktif)}
+                    data-hpp={String(h.hpp_rata ?? 0)}
+                  >
                     <td>
                       {h.gas_nama} — {h.ukuran_label}
                     </td>
@@ -133,6 +141,7 @@ export function daftarkanPengaturanMaster(app: Hono<any>, deps: { db: Database }
                       </form>
                       <span class="text-xs text-tinta/50">{formatRupiah(h.nominal)}</span>
                     </td>
+                    <td>{formatRupiah(h.hpp_rata ?? 0)}</td>
                     <td>{h.aktif ? "Aktif" : "Nonaktif"}</td>
                     <td>
                       <form
@@ -207,7 +216,7 @@ export function daftarkanPengaturanMaster(app: Hono<any>, deps: { db: Database }
               </thead>
               <tbody>
                 {daftar.map((m) => (
-                  <tr>
+                  <tr data-metode-bayar-id={String(m.id)} data-nama={m.nama} data-aktif={String(m.aktif)}>
                     <td>
                       <form
                         method="post"
@@ -306,7 +315,7 @@ export function daftarkanPengaturanMaster(app: Hono<any>, deps: { db: Database }
               </thead>
               <tbody>
                 {daftar.map((k) => (
-                  <tr>
+                  <tr data-kategori-biaya-id={String(k.id)} data-nama={k.nama} data-aktif={String(k.aktif)}>
                     <td>
                       <form
                         method="post"
@@ -425,7 +434,7 @@ export function daftarkanPengaturanMaster(app: Hono<any>, deps: { db: Database }
               </thead>
               <tbody>
                 {daftar.map((s) => (
-                  <tr>
+                  <tr data-supplier-id={String(s.id)} data-nama={s.nama} data-aktif={String(s.aktif)}>
                     <td>
                       <form
                         method="post"
