@@ -1,0 +1,37 @@
+# dependencies
+node_modules
+
+# output
+out
+dist
+*.tgz
+public/app.css
+public/htmx.min.js
+
+# data
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# logs
+logs
+*.log
+
+# coverage
+coverage
+*.lcov
+
+# env
+.env
+.env.*
+!.env.example
+
+# caches
+.eslintcache
+.cache
+*.tsbuildinfo
+
+# IDE / OS
+.idea
+.DS_Store

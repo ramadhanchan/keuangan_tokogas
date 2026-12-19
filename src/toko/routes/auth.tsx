@@ -1,0 +1,158 @@
+import type { Hono } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
+import type { Database } from "bun:sqlite";
+import { AppError } from "../errors";
+import { parseDengan } from "../lib/validation";
+import {
+  NAMA_COOKIE_SESI,
+  ambilPemilik,
+  buatPemilik,
+  buatTokenSesi,
+  tokenSesiValid,
+  verifikasiLogin
+} from "../services/auth";
+import { AuthLayout } from "../views/layout";
+
+const skemaSetup = z.object({
+  nama: z.string({ error: "Nama wajib diisi" }).trim().min(1, "Nama wajib diisi").max(100),
+  username: z
+    .string({ error: "Username wajib diisi" })
+    .trim()
+    .min(1, "Username wajib diisi")
+    .max(50)
+    .regex(/^\S+$/, "Username tidak boleh mengandung spasi"),
+  password: z
+    .string({ error: "Password wajib diisi" })
+    .min(6, "Password minimal 6 karakter")
+    .max(200)
+});
+
+const skemaLogin = z.object({
+  username: z.string({ error: "Username wajib diisi" }).trim().min(1, "Username wajib diisi"),
+  password: z.string({ error: "Password wajib diisi" }).min(1, "Password wajib diisi")
+});
+
+export function daftarkanAuth(app: Hono<any>, deps: { db: Database; secret: string }) {
+  const { db, secret } = deps;
+
+  app.get("/setup", (c) => {
+    if (ambilPemilik(db)) return c.redirect("/login");
+    return c.html(
+      <AuthLayout judul="Setup Pemilik">
+        <h1 class="mb-1">Setup Pemilik</h1>
+        <p class="mb-5 text-sm text-tinta/70">
+          Buat akun tunggal Pemilik toko untuk mulai memakai aplikasi.
+        </p>
+        <form method="post" action="/setup" class="space-y-4">
+          <div>
+            <label class="label" for="nama">
+              Nama
+            </label>
+            <input class="input" id="nama" name="nama" type="text" required />
+          </div>
+          <div>
+            <label class="label" for="username">
+              Username
+            </label>
+            <input class="input" id="username" name="username" type="text" required />
+          </div>
+          <div>
+            <label class="label" for="password">
+              Password
+            </label>
+            <input class="input" id="password" name="password" type="password" required />
+          </div>
+          <button class="btn-primary w-full" type="submit">
+            Simpan Akun Pemilik
+          </button>
+        </form>
+      </AuthLayout>
+    );
+  });
+
+  app.post("/setup", async (c) => {
+    if (ambilPemilik(db)) throw new AppError("Akun Pemilik sudah dibuat", 400);
+    const body = await c.req.parseBody();
+    const input = parseDengan(skemaSetup, body);
+    await buatPemilik(db, input);
+    return c.redirect("/login", 303);
+  });
+
+  app.get("/login", (c) => {
+    if (tokenSesiValid(getCookie(c, NAMA_COOKIE_SESI), secret)) return c.redirect("/");
+    const pesan = c.req.query("pesan");
+    return c.html(
+      <AuthLayout judul="Masuk">
+        <h1 class="mb-1">Masuk</h1>
+        <p class="mb-5 text-sm text-tinta/70">Masuk sebagai Pemilik toko.</p>
+        {pesan ? (
+          <div class="mb-4 rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800">
+            {pesan}
+          </div>
+        ) : null}
+        <form method="post" action="/login" class="space-y-4">
+          <div>
+            <label class="label" for="username">
+              Username
+            </label>
+            <input class="input" id="username" name="username" type="text" required />
+          </div>
+          <div>
+            <label class="label" for="password">
+              Password
+            </label>
+            <input class="input" id="password" name="password" type="password" required />
+          </div>
+          <button class="btn-primary w-full" type="submit">
+            Masuk
+          </button>
+        </form>
+      </AuthLayout>
+    );
+  });
+
+  app.post("/login", async (c) => {
+    const body = await c.req.parseBody();
+    const input = parseDengan(skemaLogin, body);
+    const pemilik = await verifikasiLogin(db, input.username, input.password);
+    if (!pemilik) {
+      return c.html(
+        <AuthLayout judul="Masuk">
+          <h1 class="mb-1">Masuk</h1>
+          <div class="alert my-4">Username atau password salah</div>
+          <form method="post" action="/login" class="space-y-4">
+            <div>
+              <label class="label" for="username">
+                Username
+              </label>
+              <input class="input" id="username" name="username" type="text" required />
+            </div>
+            <div>
+              <label class="label" for="password">
+                Password
+              </label>
+              <input class="input" id="password" name="password" type="password" required />
+            </div>
+            <button class="btn-primary w-full" type="submit">
+              Masuk
+            </button>
+          </form>
+        </AuthLayout>,
+        401
+      );
+    }
+    setCookie(c, NAMA_COOKIE_SESI, buatTokenSesi(secret), {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 14
+    });
+    return c.redirect("/", 303);
+  });
+
+  app.post("/logout", (c) => {
+    deleteCookie(c, NAMA_COOKIE_SESI, { path: "/" });
+    return c.redirect("/login", 303);
+  });
+}

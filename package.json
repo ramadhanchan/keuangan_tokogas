@@ -1,0 +1,28 @@
+{
+  "name": "keuangan-tokogas",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun run css:build && bun --watch src/toko/server.ts",
+    "start": "bun run css:build && bun src/toko/server.ts",
+    "css:build": "tailwindcss -i src/toko/styles.css -o public/app.css --minify && bun scripts/copy-htmx.ts",
+    "css:watch": "tailwindcss -i src/toko/styles.css -o public/app.css --watch",
+    "db:migrate": "bun scripts/migrate.ts",
+    "db:seed": "bun scripts/seed.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "tailwindcss": "3.4.17",
+    "typescript": "^7.1.2"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "hono": "^5.0.3",
+    "htmx.org": "^2.0.11",
+    "zod": "^4.6.7"
+  }
+}

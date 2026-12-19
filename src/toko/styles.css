@@ -1,0 +1,57 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-krem text-tinta antialiased;
+  }
+  h1 {
+    @apply text-2xl font-semibold tracking-tight;
+  }
+  h2 {
+    @apply text-lg font-semibold;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-tinta/10 bg-white p-5 shadow-sm;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center rounded-lg border border-tinta/20 bg-white px-4 py-2 text-sm font-medium text-tinta hover:bg-krem transition;
+  }
+  .btn-primary {
+    @apply btn border-terakota bg-terakota text-white hover:bg-terakota/90;
+  }
+  .btn-danger {
+    @apply btn border-red-300 text-red-700 hover:bg-red-50;
+  }
+  .label {
+    @apply block text-sm font-medium text-tinta/80 mb-1;
+  }
+  .input {
+    @apply w-full rounded-lg border border-tinta/20 bg-white px-3 py-2 text-sm focus:border-terakota focus:outline-none;
+  }
+  .table-wrap {
+    @apply overflow-x-auto rounded-xl border border-tinta/10 bg-white;
+  }
+  .table {
+    @apply w-full text-left text-sm;
+  }
+  .table th {
+    @apply bg-krem/70 px-3 py-2 font-medium text-tinta/70 whitespace-nowrap;
+  }
+  .table td {
+    @apply border-t border-tinta/10 px-3 py-2 align-top;
+  }
+  .alert {
+    @apply rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800;
+  }
+  .alert-kuning {
+    @apply rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900;
+  }
+  .nav-link {
+    @apply rounded-lg px-3 py-2 text-sm font-medium text-tinta/75 hover:bg-krem hover:text-tinta whitespace-nowrap;
+  }
+}
