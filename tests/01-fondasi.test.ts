@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/toko/db";
@@ -156,10 +156,19 @@ describe("Fondasi aplikasi dan autentikasi Pemilik", () => {
   test("skrip migrasi dan seed idempoten, seed tahan rename, FK dan WAL aktif", async () => {
     const dir = mkdtempSync(join(tmpdir(), "toko-test-"));
     try {
-      const dbPath = join(dir, "toko.sqlite");
+      const dataDir = join(dir, "data");
+      const dbPath = join(dataDir, "toko.sqlite");
       jalankanSkrip("scripts/migrate.ts", dbPath);
       jalankanSkrip("scripts/seed.ts", dbPath);
       jalankanSkrip("scripts/seed.ts", dbPath);
+
+      expect(statSync(dataDir).mode & 0o777).toBe(0o700);
+      expect(statSync(dbPath).mode & 0o777).toBe(0o600);
+      for (const suffix of ["-wal", "-shm"]) {
+        if (existsSync(dbPath + suffix)) {
+          expect(statSync(dbPath + suffix).mode & 0o777).toBe(0o600);
+        }
+      }
 
       const db = openDb(dbPath);
       expect(
@@ -203,9 +212,89 @@ describe("Fondasi aplikasi dan autentikasi Pemilik", () => {
       expect(idDariTagDenganAtribut(htmlSetelah, "data-nama", "Oksigen", "data-gas-id")).toBe(
         idO2
       );
+      for (const suffix of ["", "-wal", "-shm"]) {
+        if (existsSync(dbPath + suffix)) {
+          expect(statSync(dbPath + suffix).mode & 0o777).toBe(0o600);
+        }
+      }
       db.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("setup menolak field kepanjangan dengan pesan Bahasa Indonesia", async () => {
+    const { app } = buatApp();
+    const usernamePanjang = await kirimForm(app, "/setup", {
+      nama: "Pak Budi",
+      username: "u".repeat(60),
+      password: "rahasia123"
+    });
+    expect(usernamePanjang.status).toBe(422);
+    const teksUser = await usernamePanjang.text();
+    expect(teksUser).toContain("Username maksimal 50 karakter");
+    expect(teksUser).not.toContain("Too big");
+
+    const passwordPanjang = await kirimForm(app, "/setup", {
+      nama: "Pak Budi",
+      username: "pemilik",
+      password: "a".repeat(201)
+    });
+    expect(passwordPanjang.status).toBe(422);
+    const teksPass = await passwordPanjang.text();
+    expect(teksPass).toContain("Password maksimal 200 karakter");
+    expect(teksPass).not.toContain("Too big");
+  });
+
+  test("POST lintas situs ditolak dan halaman terautentikasi memakai header keamanan", async () => {
+    const { app } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+    const kirim = (headers: Record<string, string> = {}) =>
+      app.request("/biaya", {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          "Content-Type": "application/x-www-form-urlencoded",
+          ...headers
+        },
+        body: "tanggal=2026-12-19&kategori_biaya_id=1&nominal=1000"
+      });
+
+    const cross = await kirim({ Origin: "http://localhost:9999" });
+    expect(cross.status).toBe(403);
+    expect(await cross.text()).toContain("lintas situs");
+
+    const sameSite = await kirim({ "Sec-Fetch-Site": "same-site" });
+    expect(sameSite.status).toBe(403);
+
+    const htmlKosong = await htmlHalaman(app, "/biaya", cookie);
+    expect(tagsDenganAtribut(htmlKosong, "data-biaya-id").length).toBe(0);
+
+    const sameOrigin = await kirim({ Origin: "http://localhost", "Sec-Fetch-Site": "same-origin" });
+    expect(sameOrigin.status).toBe(303);
+
+    const halaman = await ambil(app, "/", cookie);
+    expect(halaman.headers.get("cache-control")).toBe("no-store");
+    expect(halaman.headers.get("x-frame-options")).toBe("DENY");
+    expect(halaman.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(halaman.headers.get("referrer-policy")).toBe("same-origin");
+    expect(halaman.headers.get("content-security-policy")).toContain("default-src 'self'");
+  });
+
+  test("Referer tidak aman pada halaman error dinetralkan", async () => {
+    const { app } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+    const jahat = await app.request("/transaksi/999", {
+      headers: { Cookie: cookie, Referer: "javascript:alert(1)" }
+    });
+    expect(jahat.status).toBe(404);
+    const htmlJahat = await jahat.text();
+    expect(htmlJahat).not.toContain("javascript:alert");
+    expect(htmlJahat).toContain('href="/"');
+
+    const sama = await app.request("/transaksi/999", {
+      headers: { Cookie: cookie, Referer: "http://localhost/biaya?dari=2026-12-19" }
+    });
+    expect(await sama.text()).toContain('href="/biaya?dari=2026-12-19"');
   });
 });

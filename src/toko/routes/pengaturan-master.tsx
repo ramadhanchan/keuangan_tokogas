@@ -47,8 +47,8 @@ export function daftarkanPengaturanMaster(app: Hono<any>, deps: { db: Database }
   const skemaNama = z.object({ nama: teksWajib("Nama", 100) });
   const skemaSupplier = z.object({
     nama: teksWajib("Nama Supplier", 100),
-    no_hp: z.string().trim().max(50).optional(),
-    catatan: z.string().trim().max(500).optional()
+    no_hp: z.string().trim().max(50, "No HP maksimal 50 karakter").optional(),
+    catatan: z.string().trim().max(500, "Catatan maksimal 500 karakter").optional()
   });
 
   app.get("/pengaturan/harga", (c) => {

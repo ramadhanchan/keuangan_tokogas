@@ -20,9 +20,9 @@ import { Layout, PesanSukses } from "../views/layout";
 
 const skemaPelanggan = z.object({
   nama: teksWajib("Nama Pelanggan", 100),
-  no_hp: z.string().trim().max(50).optional(),
-  alamat: z.string().trim().max(300).optional(),
-  catatan: z.string().trim().max(500).optional()
+  no_hp: z.string().trim().max(50, "No HP maksimal 50 karakter").optional(),
+  alamat: z.string().trim().max(300, "Alamat maksimal 300 karakter").optional(),
+  catatan: z.string().trim().max(500, "Catatan maksimal 500 karakter").optional()
 });
 
 function bersihkanOpsional(v: string | undefined): string | null {

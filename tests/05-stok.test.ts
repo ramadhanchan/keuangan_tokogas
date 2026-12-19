@@ -135,6 +135,24 @@ describe("Stok dan Penyesuaian Stok", () => {
       cookie
     );
     expect(nol.status).toBe(422);
+
+    const catatanPanjang = await kirimForm(
+      app,
+      "/stok/penyesuaian",
+      {
+        tanggal: "2026-12-19",
+        ukuran_tabung_id: String(ukuranId),
+        delta_isi: "1",
+        delta_kosong: "0",
+        alasan: "Valid",
+        catatan: "c".repeat(600)
+      },
+      cookie
+    );
+    expect(catatanPanjang.status).toBe(422);
+    const teksCatatan = await catatanPanjang.text();
+    expect(teksCatatan).toContain("Catatan maksimal 500 karakter");
+    expect(teksCatatan).not.toContain("Too big");
   });
 
   test("riwayat pergerakan stok dapat difilter tanggal dan ukuran", async () => {

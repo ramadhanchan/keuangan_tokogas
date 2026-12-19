@@ -15,17 +15,21 @@ import {
 import { AuthLayout } from "../views/layout";
 
 const skemaSetup = z.object({
-  nama: z.string({ error: "Nama wajib diisi" }).trim().min(1, "Nama wajib diisi").max(100),
+  nama: z
+    .string({ error: "Nama wajib diisi" })
+    .trim()
+    .min(1, "Nama wajib diisi")
+    .max(100, "Nama maksimal 100 karakter"),
   username: z
     .string({ error: "Username wajib diisi" })
     .trim()
     .min(1, "Username wajib diisi")
-    .max(50)
+    .max(50, "Username maksimal 50 karakter")
     .regex(/^\S+$/, "Username tidak boleh mengandung spasi"),
   password: z
     .string({ error: "Password wajib diisi" })
     .min(6, "Password minimal 6 karakter")
-    .max(200)
+    .max(200, "Password maksimal 200 karakter")
 });
 
 const skemaLogin = z.object({

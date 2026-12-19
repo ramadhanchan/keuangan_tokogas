@@ -56,6 +56,33 @@ describe("Pelanggan, Pelanggan Umum, Supplier, dan Kategori Biaya", () => {
     expect(await res.text()).toContain("wajib diisi");
   });
 
+  test("field opsional kepanjangan ditolak dengan pesan Bahasa Indonesia", async () => {
+    const { app } = buatApp();
+    const cookie = await buatPemilikDanLogin(app);
+
+    const alamat = await kirimForm(
+      app,
+      "/pelanggan",
+      { nama: "Bu Sari", alamat: "a".repeat(400) },
+      cookie
+    );
+    expect(alamat.status).toBe(422);
+    const teksAlamat = await alamat.text();
+    expect(teksAlamat).toContain("Alamat maksimal 300 karakter");
+    expect(teksAlamat).not.toContain("Too big");
+
+    const noHp = await kirimForm(
+      app,
+      "/pengaturan/supplier",
+      { nama: "CV Gas Jaya", no_hp: "1".repeat(60) },
+      cookie
+    );
+    expect(noHp.status).toBe(422);
+    const teksNoHp = await noHp.text();
+    expect(teksNoHp).toContain("No HP maksimal 50 karakter");
+    expect(teksNoHp).not.toContain("Too big");
+  });
+
   test("Pelanggan Umum ter-seed idempoten dan tidak dapat dihapus atau dinonaktifkan", async () => {
     const { app } = buatApp();
     const cookie = await buatPemilikDanLogin(app);

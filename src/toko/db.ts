@@ -1,5 +1,13 @@
 import { Database } from "bun:sqlite";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,14 +15,36 @@ const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "migrations
 
 export const DB_PATH = process.env.TOKO_DB_PATH ?? join(process.cwd(), "data", "toko.sqlite");
 
+function amankanBerkas(path: string): void {
+  for (const f of [path, `${path}-wal`, `${path}-shm`]) {
+    try {
+      if (existsSync(f)) chmodSync(f, 0o600);
+    } catch {
+      // abaikan bila filesystem tidak mendukung permission POSIX
+    }
+  }
+}
+
 export function openDb(path = DB_PATH): Database {
   if (path !== ":memory:") {
-    mkdirSync(dirname(path), { recursive: true });
+    const dir = dirname(path);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try {
+      chmodSync(dir, 0o700);
+    } catch {
+      // abaikan bila filesystem tidak mendukung permission POSIX
+    }
+    if (!existsSync(path)) {
+      const fd = openSync(path, "a", 0o600);
+      closeSync(fd);
+    }
+    amankanBerkas(path);
   }
   const db = new Database(path, { create: true });
   db.exec("PRAGMA foreign_keys = ON");
   if (path !== ":memory:") {
     db.exec("PRAGMA journal_mode = WAL");
+    amankanBerkas(path);
   }
   return db;
 }

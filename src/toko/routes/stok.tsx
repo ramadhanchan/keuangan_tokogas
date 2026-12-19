@@ -32,7 +32,7 @@ const skemaPenyesuaian = z.object({
     .transform((s) => (s && s.length > 0 ? s : "0"))
     .pipe(bulatSchema("Delta Stok Kosong")),
   alasan: teksWajib("Alasan", 300),
-  catatan: z.string().trim().max(500).optional()
+  catatan: z.string().trim().max(500, "Catatan maksimal 500 karakter").optional()
 });
 
 function formatDelta(n: number): string {

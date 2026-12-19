@@ -24,10 +24,79 @@ export interface Deps {
 
 export type AppEnv = { Variables: { pemilik: Pemilik } };
 
+function pathKembali(referer: string | undefined, requestUrl: string): string {
+  if (!referer) return "/";
+  try {
+    const tujuan = new URL(referer);
+    const permintaan = new URL(requestUrl);
+    if ((tujuan.protocol !== "http:" && tujuan.protocol !== "https:") || tujuan.host !== permintaan.host) {
+      return "/";
+    }
+    return `${tujuan.pathname}${tujuan.search}`;
+  } catch {
+    return referer.startsWith("/") && !referer.startsWith("//") ? referer : "/";
+  }
+}
+
 export function createApp(deps: Deps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { db } = deps;
   const secret = deps.secret ?? randomBytes(32).toString("hex");
+
+  app.use("*", async (c, next) => {
+    await next();
+    const headers = c.res.headers;
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("X-Frame-Options", "DENY");
+    headers.set("Referrer-Policy", "same-origin");
+    headers.set(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+    );
+    if (!headers.has("Cache-Control")) headers.set("Cache-Control", "no-store");
+  });
+
+  app.use("*", async (c, next) => {
+    if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+      const fetchSite = c.req.header("sec-fetch-site");
+      if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+        return c.html(
+          <HalamanError
+            judul="Permintaan ditolak"
+            pesan="Permintaan lintas situs ditolak."
+            kembali="/"
+            namaPemilik=""
+          />,
+          403
+        );
+      }
+      const origin = c.req.header("origin");
+      if (origin) {
+        let cocok = false;
+        try {
+          const asal = new URL(origin);
+          const permintaan = new URL(c.req.url);
+          cocok =
+            (asal.protocol === "http:" || asal.protocol === "https:") &&
+            asal.host === permintaan.host;
+        } catch {
+          cocok = false;
+        }
+        if (!cocok) {
+          return c.html(
+            <HalamanError
+              judul="Permintaan ditolak"
+              pesan="Permintaan lintas situs ditolak."
+              kembali="/"
+              namaPemilik=""
+            />,
+            403
+          );
+        }
+      }
+    }
+    return next();
+  });
 
   app.get("/assets/:file", async (c) => {
     const file = c.req.param("file");
@@ -98,7 +167,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       return c.html(
         <HalamanError
           pesan={err.message}
-          kembali={c.req.header("referer") ?? "/"}
+          kembali={pathKembali(c.req.header("referer"), c.req.url)}
           namaPemilik={pemilik?.nama ?? ""}
         />,
         err.status as any
